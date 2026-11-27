@@ -4,15 +4,12 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class MediaUploadTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $adminUser;
 
     private User $regularUser;

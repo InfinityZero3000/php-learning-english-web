@@ -156,7 +156,7 @@ class LessonContentImporter extends AbstractLexiLingoImporter
         if ($exercises === []) {
             // Cascades to its questions/answers — see the FK definition in
             // 2026_07_17_000000_create_learning_schema.php.
-            Quiz::query()->where('lesson_id', $lesson->id)->where('external_id', $quizExternalId)->delete();
+            Quiz::query()->where('lesson_id', $lesson->id)->where('external_id', $quizExternalId)->get()->each->delete();
 
             return;
         }
@@ -196,7 +196,7 @@ class LessonContentImporter extends AbstractLexiLingoImporter
             ->where('quiz_id', $quiz->id)
             ->whereNotNull('external_id')
             ->whereNotIn('external_id', $questionExternalIds)
-            ->delete();
+            ->get()->each->delete(); // từng model: delete() mới cascade xuống answers (không còn FK)
     }
 
     private function syncAnswers(Question $question, string $questionExternalId, array $exercise): void

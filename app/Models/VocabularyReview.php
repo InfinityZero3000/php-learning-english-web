@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\CascadesDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-class VocabularyReview extends Model
+class VocabularyReview extends MongoDocument
 {
+    use CascadesDeletes;
+
     protected $fillable = [
         'user_vocabulary_id', 'rating', 'response_time_ms', 'stability',
         'difficulty', 'scheduled_days', 'elapsed_days', 'reviewed_at',
@@ -47,5 +49,13 @@ class VocabularyReview extends Model
     public function vocabularyReviewEvent(): HasOne
     {
         return $this->hasOne(LearningEvent::class);
+    }
+
+    /** Thay cho FK của schema SQL cũ (xem CascadesDeletes). */
+    protected function deleteRules(): array
+    {
+        return [
+            'nullify' => [[LearningEvent::class, 'vocabulary_review_id']],
+        ];
     }
 }

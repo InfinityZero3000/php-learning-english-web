@@ -6,13 +6,10 @@ use App\Models\Course;
 use App\Models\Lesson;
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class AdminLessonApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_content_admin_can_filter_and_manage_lessons(): void
     {
         $this->seed();

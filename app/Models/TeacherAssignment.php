@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class TeacherAssignment extends Model
+class TeacherAssignment extends MongoDocument
 {
     protected $fillable = ['teacher_id', 'learner_id', 'assigned_at'];
 

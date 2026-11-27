@@ -16,6 +16,7 @@ use App\Models\SupervisionAlert;
 use App\Support\ApiResponse;
 use App\Support\LexiLingoClient;
 use App\Support\RecentGoogleAdmin;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -222,7 +223,7 @@ class ContentOperationsController extends Controller
         }
 
         // The fetch window may only move past this page once nothing in it is
-        // still awaiting approval. ponytail: a stale item resolves the run
+        // still awaiting approval. Note: a stale item resolves the run
         // without landing its row, so a reset is how you re-fetch it.
         $stillPending = $adminImportRun->stagedItems()->where('status', 'staged')->exists();
         if ($applied !== [] && ! $stillPending) {
@@ -301,11 +302,16 @@ class ContentOperationsController extends Controller
     public function readNotification(Request $request, SupervisionAlert $supervisionAlert): JsonResponse
     {
         $this->content($request);
-        DB::table('admin_notification_reads')->upsert([[
-            'user_id' => $request->user()->id,
-            'supervision_alert_id' => $supervisionAlert->id,
-            'read_at' => now('UTC'),
-        ]], ['user_id', 'supervision_alert_id'], ['read_at']);
+        // upsert() does not assign integer ids on Mongo: update first, insert only when nothing matched.
+        $key = ['user_id' => $request->user()->id, 'supervision_alert_id' => $supervisionAlert->id];
+        $reads = DB::table('admin_notification_reads');
+        if (! $reads->where($key)->update(['read_at' => now('UTC')])) {
+            try {
+                DB::table('admin_notification_reads')->insert($key + ['read_at' => now('UTC')]);
+            } catch (UniqueConstraintViolationException) {
+                // concurrent mark-as-read already inserted it
+            }
+        }
 
         return ApiResponse::success(['id' => $supervisionAlert->id, 'read' => true]);
     }
@@ -348,6 +354,15 @@ class ContentOperationsController extends Controller
         validator(['request_id' => $requestId], ['request_id' => ['required', 'uuid']])->validate();
         $limit = config('queue.default') === 'sync' ? min(10, (int) $data['limit']) : (int) $data['limit'];
         $fingerprint = hash('sha256', json_encode([$data['entity'], $limit, $reset], JSON_THROW_ON_ERROR));
+
+        // SQL seeded one lock row per entity; Mongo has no seed migration, so create it lazily (outside the
+        // transaction: a duplicate-key race would abort it). Inside the transaction, lockForUpdate touches the
+        // lock document so concurrent reservations retry on WriteConflict and observe the active run.
+        try {
+            AdminImportLock::query()->firstOrCreate(['entity' => $data['entity']]);
+        } catch (UniqueConstraintViolationException) {
+            // another request created it first
+        }
 
         $run = DB::transaction(function () use ($request, $data, $requestId, $limit, $reset, $fingerprint): AdminImportRun {
             if ($existing = AdminImportRun::query()->where('request_id', $requestId)->first()) {

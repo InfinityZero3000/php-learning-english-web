@@ -22,29 +22,10 @@ jobs:
     name: Backend / PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
 
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_DATABASE: english_learning
-          MYSQL_USER: laravel
-          MYSQL_PASSWORD: secret
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h localhost -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
-
     env:
-      DB_CONNECTION: mysql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 3306
-      DB_DATABASE: english_learning
-      DB_USERNAME: laravel
-      DB_PASSWORD: secret
+      DB_CONNECTION: mongodb
+      MONGODB_URI: mongodb://127.0.0.1:27017/?directConnection=true
+      MONGODB_DATABASE: english_learning
 
     strategy:
       fail-fast: true
@@ -57,11 +38,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # MongoDB phải chạy replica set (transaction). Service container không truyền được --replSet nên tự chạy.
+      - name: Start MongoDB replica set
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' && break; sleep 2; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}).ok'
+          sleep 3
+
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, mongodb
           coverage: none
 
       - name: Install Composer dependencies
@@ -78,9 +67,8 @@ jobs:
 
       - name: Verify migrations and seeders
         run: |
-          php artisan migrate:fresh --seed
-          php artisan migrate:rollback
-          php artisan migrate
+          php artisan migrate --force
+          php artisan db:seed --force
 
       - name: Execute tests
         run: php artisan test

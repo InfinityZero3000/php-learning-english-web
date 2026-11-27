@@ -103,7 +103,14 @@ class SocialController extends Controller
             ],
         );
 
+        // Same guards as Api\V1\OAuthController: social login is learner-only and never unlocks accounts.
+        if ($user->role?->slug !== 'learner' || $user->locked_at) {
+            throw ValidationException::withMessages(['email' => 'Tài khoản không thể đăng nhập bằng mạng xã hội.']);
+        }
+
         if (! $user->hasVerifiedEmail()) {
+            // Drop any password set by whoever pre-registered this unverified email.
+            $user->forceFill(['password' => Str::password(32)])->setRememberToken(Str::random(60));
             $user->markEmailAsVerified();
         }
 

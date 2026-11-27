@@ -10,6 +10,8 @@
         "laravel/framework": "^13.8",
         "laravel/socialite": "^5.29",
         "laravel/tinker": "^3.0",
+        "laudis/neo4j-php-client": "^3.6",
+        "mongodb/laravel-mongodb": "^5.11",
         "opis/json-schema": "^2.6"
     },
     "require-dev": {

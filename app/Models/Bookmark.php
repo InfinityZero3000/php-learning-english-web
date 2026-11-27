@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class Bookmark extends Model
+class Bookmark extends MongoDocument
 {
     protected $fillable = ['user_id', 'vocabulary_id', 'lesson_id', 'bookmark_type'];
 

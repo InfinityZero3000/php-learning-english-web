@@ -4,19 +4,17 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\Answer;
 use App\Models\Attempt;
+use App\Models\Progress;
 use App\Models\Question;
 use App\Models\Quiz;
 use App\Models\User;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class QuizApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $user;
 
     private int $quiz1Id;
@@ -87,6 +85,30 @@ class QuizApiTest extends TestCase
             'user_id' => $this->user->id,
             'quiz_id' => $this->quiz1Id,
         ]);
+        // A passing attempt on this pipeline must count toward the lesson's progress the
+        // same way the step-by-step lesson-quiz pipeline does — they share one Attempt observer.
+        $this->assertNotNull(Progress::where('user_id', $this->user->id)
+            ->whereHas('lesson', fn ($q) => $q->where('slug', 'dong-vat-hoang-da'))
+            ->value('quiz_completed_at'));
+    }
+
+    public function test_failing_score_does_not_complete_progress(): void
+    {
+        $this->actingAs($this->user);
+
+        $allQuestions = Question::where('quiz_id', $this->quiz1Id)->pluck('id');
+        $answers = $allQuestions->map(fn ($qId) => [
+            'question_id' => $qId,
+            'answer_id' => Answer::where('question_id', $qId)->where('is_correct', false)->first()->id,
+        ])->toArray();
+
+        $this->postJson("/api/v1/quizzes/{$this->quiz1Id}/submit", ['answers' => $answers])
+            ->assertCreated()
+            ->assertJsonPath('data.score', 0);
+
+        $this->assertNull(Progress::where('user_id', $this->user->id)
+            ->whereHas('lesson', fn ($q) => $q->where('slug', 'dong-vat-hoang-da'))
+            ->value('quiz_completed_at'));
     }
 
     public function test_retry_quiz_does_not_create_duplicate_attempt(): void

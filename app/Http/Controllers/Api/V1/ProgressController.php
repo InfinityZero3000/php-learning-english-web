@@ -11,6 +11,7 @@ use App\Models\Lesson;
 use App\Models\Progress;
 use App\Services\CourseLearningPath;
 use App\Services\LearnerProgressSummary;
+use App\Services\ProgressService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -73,7 +74,7 @@ class ProgressController extends Controller
         return ApiResponse::success($summary->build($request->user()));
     }
 
-    public function markCompleted(Request $request, Lesson $lesson): JsonResponse
+    public function markCompleted(Request $request, Lesson $lesson, ProgressService $progress): JsonResponse
     {
         $userId = $request->user()->id;
         $eligible = $lesson->status === 'published'
@@ -82,16 +83,10 @@ class ProgressController extends Controller
                 ->where('status', 'completed')->exists();
         abort_unless($eligible, 403, 'Complete the learner-owned session before marking progress.');
 
-        $progress = Progress::firstOrCreate([
-            'user_id' => $userId,
-            'lesson_id' => $lesson->id,
-        ], [
-            'completed_at' => now(),
-        ]);
-        if ($progress->completed_at === null) {
-            $progress->update(['completed_at' => now()]);
-        }
+        // This only confirms the vocabulary half; a lesson with a published quiz still
+        // needs a passing Attempt (recorded separately) before it counts as fully done.
+        $record = $progress->markActivityCompleted($request->user(), $lesson, 'vocabulary');
 
-        return ApiResponse::success(['type' => 'progress', 'status' => 'completed']);
+        return ApiResponse::success(['type' => 'progress', 'status' => $record->status]);
     }
 }

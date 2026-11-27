@@ -77,12 +77,10 @@ class UserController extends Controller
         $mastered = UserVocabulary::where('user_id', $target->id)->where('state', 'review')->count();
         $learning = UserVocabulary::where('user_id', $target->id)->where('state', 'learning')->count();
 
-        $reviewCounts = VocabularyReview::whereHas('userVocabulary', fn ($q) => $q->where('user_id', $target->id))
-            ->selectRaw('SUM(CASE WHEN rating >= 3 THEN 1 ELSE 0 END) as correct, SUM(CASE WHEN rating < 3 THEN 1 ELSE 0 END) as incorrect')
-            ->first();
-
-        $correct = (int) ($reviewCounts->correct ?? 0);
-        $incorrect = (int) ($reviewCounts->incorrect ?? 0);
+        // Two counts instead of SUM(CASE ...) (no SQL expressions on Mongo).
+        $reviews = VocabularyReview::whereHas('userVocabulary', fn ($q) => $q->where('user_id', $target->id));
+        $correct = (clone $reviews)->where('rating', '>=', 3)->count();
+        $incorrect = (clone $reviews)->where('rating', '<', 3)->count();
         $total = $correct + $incorrect;
 
         return response()->json([
@@ -135,7 +133,7 @@ class UserController extends Controller
         Gate::authorize('manage', User::class);
 
         $target = DB::transaction(function () use ($request, $user): User {
-            // ponytail: one role-row lock serializes admin removal; split locks only if admin throughput matters.
+            // One role-row lock serializes admin removal; split locks only if admin throughput matters.
             $adminRoleId = Role::where('slug', 'admin')->lockForUpdate()->value('id');
             $target = User::lockForUpdate()->findOrFail($user);
 

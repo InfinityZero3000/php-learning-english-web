@@ -110,7 +110,7 @@ class LessonController extends Controller
             $counts = [
                 'progress' => $locked->progress()->count(),
                 'active_assignments' => DB::table('assignments')->where('lesson_id', $locked->id)->whereIn('status', ['pending', 'in_progress'])->count(),
-                'attempts' => DB::table('attempts')->whereIn('quiz_id', $locked->quizzes()->select('id'))->count(),
+                'attempts' => DB::table('attempts')->whereIn('quiz_id', $locked->quizzes()->pluck('id')->all())->count(),
                 'learning_sessions' => DB::table('learning_sessions')->where('lesson_id', $locked->id)->count(),
             ];
             if ($locked->status !== 'draft' || array_sum($counts) > 0) {

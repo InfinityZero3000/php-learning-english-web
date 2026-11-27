@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class AuditLog extends Model
+class AuditLog extends MongoDocument
 {
+    // MongoDB: nhật ký audit là document append-only, không cần quan hệ SQL.
+    protected $collection = 'audit_logs';
+
     protected $fillable = [
         'actor_id', 'actor_email', 'actor_role', 'action', 'resource', 'detail', 'ip', 'status',
     ];

@@ -9,13 +9,10 @@ use App\Models\Vocabulary;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class BookmarkApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $user;
 
     private User $otherUser;

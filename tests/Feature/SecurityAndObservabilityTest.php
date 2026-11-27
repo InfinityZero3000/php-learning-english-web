@@ -3,15 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class SecurityAndObservabilityTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_log_context_middleware_adds_request_id_to_response_headers(): void
     {
         $response = $this->getJson('/health');

@@ -5,19 +5,17 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Answer;
 use App\Models\Attempt;
 use App\Models\Enrollment;
+use App\Models\Progress;
 use App\Models\Question;
 use App\Models\Quiz;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class LessonQuizApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $learner;
 
     private Quiz $quiz;
@@ -73,6 +71,11 @@ class LessonQuizApiTest extends TestCase
         $this->actingAs($this->learner)->postJson("/api/v1/lesson-quiz-attempts/{$attemptId}/complete")
             ->assertOk()->assertJsonPath('data.status', 'completed')->assertJsonPath('data.score', 100);
         $this->actingAs($this->learner)->postJson("/api/v1/lesson-quiz-attempts/{$attemptId}/complete")->assertOk();
+        // Same Attempt observer as the single-shot QuizController pipeline: a passing
+        // attempt here must count toward the lesson's progress too.
+        $this->assertNotNull(Progress::where('user_id', $this->learner->id)
+            ->where('lesson_id', $this->quiz->lesson_id)
+            ->value('quiz_completed_at'));
 
         $other = User::factory()->create(['role_id' => Role::where('slug', 'learner')->value('id')]);
         $this->actingAs($other)->getJson("/api/v1/lesson-quiz-attempts/{$attemptId}")->assertForbidden();

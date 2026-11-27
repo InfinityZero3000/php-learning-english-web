@@ -40,7 +40,7 @@ class HealthCheck
 
     protected function checkDatabase(): void
     {
-        DB::connection()->getPdo();
+        DB::connection()->ping(); // Mongo không có PDO: getPdo() trả null và không bao giờ báo lỗi
     }
 
     protected function checkRedis(): void

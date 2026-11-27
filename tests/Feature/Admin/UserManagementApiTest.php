@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Models\VocabularyReview;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -16,8 +15,6 @@ use Tests\TestCase;
 
 class UserManagementApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private function admin(array $attributes = []): User
     {
         return User::factory()->create([
@@ -174,7 +171,7 @@ class UserManagementApiTest extends TestCase
             ->assertOk()->assertJsonPath('locked', true);
         $this->assertNotNull($learner->fresh()->locked_at);
         $this->assertDatabaseMissing('sessions', ['id' => 'learner-session']);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'USER_LOCKED', 'actor_email' => $admin->email]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'USER_LOCKED', 'actor_email' => $admin->email], 'mongodb');
 
         // Idempotent re-lock does not duplicate the audit entry.
         $this->actingAs($admin)->putJson("/api/admin/users/{$learner->id}/lock")->assertOk();
@@ -183,7 +180,7 @@ class UserManagementApiTest extends TestCase
         $this->actingAs($admin)->putJson("/api/admin/users/{$learner->id}/unlock")
             ->assertOk()->assertJsonPath('locked', false);
         $this->assertNull($learner->fresh()->locked_at);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'USER_UNLOCKED', 'actor_email' => $admin->email]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'USER_UNLOCKED', 'actor_email' => $admin->email], 'mongodb');
     }
 
     public function test_lock_rolls_back_when_audit_write_fails(): void
@@ -388,5 +385,14 @@ class UserManagementApiTest extends TestCase
         $existing->assertForbidden();
         $nonexistent->assertForbidden();
         $this->assertSame($existing->getStatusCode(), $nonexistent->getStatusCode());
+    }
+
+    public function test_legacy_admin_routes_require_google_admin_session(): void
+    {
+        $this->seed();
+        $admin = $this->admin();
+
+        $this->withSession([])->be($admin);
+        $this->getJson('/api/admin/users')->assertUnauthorized();
     }
 }

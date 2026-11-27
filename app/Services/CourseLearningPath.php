@@ -154,17 +154,22 @@ class CourseLearningPath
 
     public function candidates(Course $course)
     {
+        // Mongo has no joins: load published units once and sort in PHP (legacy lessons without a unit sort first).
+        $unitOrder = Unit::query()->where('course_id', $course->id)->where('status', 'published')
+            ->pluck('sort_order', 'id');
+
         return Lesson::query()
-            ->select('lessons.*')
-            ->leftJoin('units', 'units.id', '=', 'lessons.unit_id')
-            ->where('lessons.course_id', $course->id)
-            ->where('lessons.status', 'published')
-            ->where(fn ($query) => $query->whereNull('lessons.unit_id')->orWhere('units.status', 'published'))
+            ->where('course_id', $course->id)
+            ->where('status', 'published')
             ->with('prerequisites')
-            ->orderByRaw('COALESCE(units.sort_order, -1)')
-            ->orderBy('lessons.sort_order')
-            ->orderBy('lessons.id')
-            ->get();
+            ->get()
+            ->filter(fn (Lesson $lesson) => $lesson->unit_id === null || $unitOrder->has($lesson->unit_id))
+            ->sortBy([
+                fn (Lesson $a, Lesson $b) => ($a->unit_id === null ? -1 : $unitOrder[$a->unit_id]) <=> ($b->unit_id === null ? -1 : $unitOrder[$b->unit_id]),
+                fn (Lesson $a, Lesson $b) => $a->sort_order <=> $b->sort_order,
+                fn (Lesson $a, Lesson $b) => $a->id <=> $b->id,
+            ])
+            ->values();
     }
 
     private function completedIds(User $user, Course $course)
@@ -172,7 +177,7 @@ class CourseLearningPath
         return Progress::query()
             ->where('user_id', $user->id)
             ->whereNotNull('completed_at')
-            ->whereIn('lesson_id', $course->lessons()->select('id'))
+            ->whereIn('lesson_id', $course->lessons()->pluck('id')->all())
             ->pluck('lesson_id');
     }
 

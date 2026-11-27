@@ -10,13 +10,10 @@ use App\Models\Quiz;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class AdminCrudApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $admin;
 
     private User $learner;

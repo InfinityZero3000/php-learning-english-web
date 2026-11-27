@@ -4,13 +4,10 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class CapabilityApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_returns_capabilities_status_without_exposing_secrets(): void
     {
         $this->seed();

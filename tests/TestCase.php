@@ -2,11 +2,33 @@
 
 namespace Tests;
 
+use App\Models\Role;
+use App\Support\MongoIndexes;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\DB;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // MongoDB không có RefreshDatabase: xoá documents của mọi collection (giữ index, nhất là unique) rồi seed role hệ thống.
+        static $indexed = false;
+        if (! $indexed) {
+            MongoIndexes::ensure();
+            $indexed = true;
+        }
+        $mongo = DB::connection('mongodb');
+        foreach ($mongo->getDatabase()->listCollectionNames() as $collection) {
+            $mongo->getCollection($collection)->deleteMany([]);
+        }
+        foreach (['admin' => 'Admin', 'learner' => 'Learner', 'teacher' => 'Teacher', 'super_admin' => 'Super Admin'] as $slug => $name) {
+            Role::create(['slug' => $slug, 'name' => $name]);
+        }
+    }
+
     public function actingAs(Authenticatable $user, $guard = null)
     {
         $admin = method_exists($user, 'hasRole') && $user->hasRole('admin', 'super_admin');

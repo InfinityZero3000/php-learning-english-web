@@ -6,10 +6,19 @@ services:
     working_dir: /var/www/html
     volumes:
       - .:/var/www/html
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
     depends_on:
-      mysql:
-        condition: service_healthy
       redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      neo4j:
         condition: service_healthy
 
   nginx:
@@ -19,33 +28,13 @@ services:
     volumes:
       - .:/var/www/html:ro
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
     depends_on:
       - app
-
-  mysql:
-    image: mysql:8.4
-    ports:
-      - "${FORWARD_DB_PORT:-3306}:3306"
-    environment:
-      MYSQL_DATABASE: ${DB_DATABASE:-english_learning}
-      MYSQL_USER: ${DB_USERNAME:-laravel}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
-    volumes:
-      - mysql-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_ROOT_PASSWORD:-root}"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  adminer:
-    image: adminer:4.8.1-standalone
-    ports:
-      - "${ADMINER_PORT:-8081}:8080"
-    depends_on:
-      mysql:
-        condition: service_healthy
 
   redis:
     image: redis:8-alpine
@@ -53,12 +42,117 @@ services:
       - "${FORWARD_REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
 
+  # Redis GUI (xem ZSET leaderboard / HyperLogLog dau)
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    ports:
+      - "${REDIS_COMMANDER_PORT:-8083}:8081"
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # MongoDB: nguồn dữ liệu chính (replica set 1 node để dùng được transaction)
+  mongo:
+    image: mongo:8
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "${FORWARD_MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo-data:/data/db
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+    healthcheck:
+      # Note: interval must stay >= timeout, otherwise an overloaded mongosh
+      # start (each check spins up a fresh Node.js process) overlaps with the
+      # next check before failing, which was observed piling up to 200%+ CPU.
+      test: >
+        mongosh --quiet --eval
+        "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok}"
+      interval: 15s
+      timeout: 10s
+      retries: 20
+
+  mongo-express:
+    image: mongo-express:1
+    ports:
+      - "${MONGO_EXPRESS_PORT:-8082}:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/?replicaSet=rs0
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # Elasticsearch: full-text search, fuzzy, autocomplete
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "${FORWARD_ES_PORT:-9200}:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # Neo4j: đồ thị bài học / từ vựng
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-secretpass}
+    ports:
+      - "${FORWARD_NEO4J_HTTP_PORT:-7474}:7474"
+      - "${FORWARD_NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j-data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
 volumes:
-  mysql-data:
   redis-data:
+  mongo-data:
+  es-data:
+  neo4j-data:

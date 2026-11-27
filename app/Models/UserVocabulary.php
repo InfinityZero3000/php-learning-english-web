@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\CascadesDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class UserVocabulary extends Model
+class UserVocabulary extends MongoDocument
 {
+    use CascadesDeletes;
+
     protected $attributes = ['state' => 'learning', 'step' => 0, 'revision' => 0];
 
     protected $fillable = [
@@ -41,5 +43,13 @@ class UserVocabulary extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(VocabularyReview::class);
+    }
+
+    /** Thay cho FK của schema SQL cũ (xem CascadesDeletes). */
+    protected function deleteRules(): array
+    {
+        return [
+            'cascade' => [[VocabularyReview::class, 'user_vocabulary_id']],
+        ];
     }
 }

@@ -10,14 +10,11 @@ use App\Models\Lesson;
 use App\Models\Progress;
 use App\Models\Unit;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class CourseLearningPathApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_path_returns_ordered_tree_completion_prerequisites_and_next_action(): void
     {
         [$user, $course, $enrollment, $first, $second, $third] = $this->context();

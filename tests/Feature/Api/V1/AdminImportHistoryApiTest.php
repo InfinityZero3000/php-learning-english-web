@@ -6,15 +6,12 @@ use App\Models\AdminImportRun;
 use App\Models\Role;
 use App\Models\StagedItem;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminImportHistoryApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_admin_can_list_run_history_with_pagination_and_filters(): void
     {
         $this->seed();

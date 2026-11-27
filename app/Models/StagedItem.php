@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class StagedItem extends Model
+class StagedItem extends MongoDocument
 {
     protected $fillable = [
         'admin_import_run_id', 'entity', 'external_id', 'classification',

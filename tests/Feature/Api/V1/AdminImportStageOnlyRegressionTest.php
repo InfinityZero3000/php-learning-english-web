@@ -7,7 +7,6 @@ use App\Models\CourseCategory;
 use App\Models\Lesson;
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -21,8 +20,6 @@ use Tests\TestCase;
  */
 class AdminImportStageOnlyRegressionTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_courses_run_still_writes_immediately_via_http(): void
     {
         $this->seed();

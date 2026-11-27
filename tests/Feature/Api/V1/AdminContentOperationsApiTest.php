@@ -8,15 +8,12 @@ use App\Models\OperationsAudit;
 use App\Models\Role;
 use App\Models\SupervisionAlert;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminContentOperationsApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

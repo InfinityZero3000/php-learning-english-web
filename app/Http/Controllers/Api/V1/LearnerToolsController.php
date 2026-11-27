@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\MongoDocument;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Support\ApiResponse;
@@ -10,6 +11,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use MongoDB\BSON\Regex;
+use MongoDB\BSON\UTCDateTime;
 
 class LearnerToolsController extends Controller
 {
@@ -34,22 +37,29 @@ class LearnerToolsController extends Controller
     public function readNotification(Request $request, string $key): JsonResponse
     {
         abort_unless($key === 'fsrs-due:'.now('UTC')->toDateString(), 404);
-        DB::table('learner_notification_reads')->updateOrInsert(
-            ['user_id' => $request->user()->id, 'notification_key' => $key],
-            ['read_at' => now('UTC')],
-        );
+        $this->markRead($request->user()->id, $key);
 
         return ApiResponse::success(['notification_key' => $key, 'read' => true]);
     }
 
     public function readAllNotifications(Request $request): JsonResponse
     {
-        DB::table('learner_notification_reads')->updateOrInsert(
-            ['user_id' => $request->user()->id, 'notification_key' => 'fsrs-due:'.now('UTC')->toDateString()],
-            ['read_at' => now('UTC')],
-        );
+        $this->markRead($request->user()->id, 'fsrs-due:'.now('UTC')->toDateString());
 
         return ApiResponse::success(['read' => true]);
+    }
+
+    /** Upsert keeps the (user_id, notification_key) unique index race-free; `updateOrInsert` would give ObjectId ids. */
+    private function markRead(int $userId, string $key): void
+    {
+        $keys = ['user_id' => $userId, 'notification_key' => $key];
+        $setOnInsert = DB::table('learner_notification_reads')->where($keys)->exists()
+            ? [] : ['_id' => MongoDocument::nextId('learner_notification_reads')];
+        DB::connection('mongodb')->getCollection('learner_notification_reads')->updateOne(
+            $keys,
+            ['$set' => ['read_at' => new UTCDateTime(now('UTC'))], ...($setOnInsert ? ['$setOnInsert' => $setOnInsert] : [])],
+            ['upsert' => true],
+        );
     }
 
     public function recommendations(Request $request): JsonResponse
@@ -57,7 +67,7 @@ class LearnerToolsController extends Controller
         $validated = Validator::make($request->query(), [
             'search' => ['nullable', 'string', 'max:100'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ])->validate();
-        $owned = UserVocabulary::query()->where('user_id', $request->user()->id)->select('vocabulary_id');
+        $owned = UserVocabulary::query()->where('user_id', $request->user()->id)->pluck('vocabulary_id')->all();
         $query = Vocabulary::query()->whereNotIn('id', $owned)->orderBy('word');
         if ($search = trim($validated['search'] ?? '')) {
             $query->where(fn ($q) => $q->where('word', 'like', "%{$search}%")->orWhere('meaning', 'like', "%{$search}%"));
@@ -142,7 +152,7 @@ class LearnerToolsController extends Controller
 
     public function dictionary(string $word): JsonResponse
     {
-        $item = Vocabulary::query()->whereRaw('LOWER(word) = ?', [mb_strtolower(trim($word))])->first();
+        $item = Vocabulary::query()->where('word', 'regex', new Regex('^'.preg_quote(trim($word), '/').'$', 'iu'))->first();
         if (! $item) {
             return ApiResponse::error('DICTIONARY_WORD_NOT_FOUND', 'Word is not available in the local catalog.', 404);
         }

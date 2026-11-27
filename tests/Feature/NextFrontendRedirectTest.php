@@ -8,13 +8,10 @@ use App\Models\Lesson;
 use App\Models\Quiz;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class NextFrontendRedirectTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

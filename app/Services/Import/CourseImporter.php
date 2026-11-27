@@ -143,7 +143,7 @@ class CourseImporter extends AbstractLexiLingoImporter
             $this->stageChange($externalId, $item, $existing, $courseAttributes);
         }
 
-        // ponytail: nested unit/lesson writes need the parent course row. A staged
+        // Nested unit/lesson writes need the parent course row. A staged
         // run has none, so the whole subtree waits for apply. Nested staged review
         // (TODO #45) is what unlocks per-unit/per-lesson approval.
         if ($course === null) {

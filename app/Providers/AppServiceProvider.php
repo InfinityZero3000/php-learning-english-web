@@ -2,10 +2,15 @@
 
 namespace App\Providers;
 
+use App\Models\Attempt;
+use App\Models\LearningEvent;
 use App\Models\User;
+use App\Observers\AttemptObserver;
+use App\Observers\LearningEventObserver;
 use App\Policies\LearningPolicy;
 use App\Policies\OperationsPolicy;
 use App\Policies\UserPolicy;
+use App\Support\MongoConnection;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Gate;
@@ -21,6 +26,11 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->app['db']->extend('mongodb', fn (array $config, string $name) => new MongoConnection($config + ['name' => $name]));
+
+        Attempt::observe(AttemptObserver::class);
+        LearningEvent::observe(LearningEventObserver::class);
+
         VerifyEmail::createUrlUsing(fn ($user) => URL::temporarySignedRoute(
             'api.verification.verify',
             now()->addMinutes((int) config('auth.verification.expire', 60)),

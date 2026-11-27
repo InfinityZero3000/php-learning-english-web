@@ -14,7 +14,6 @@ use App\Services\AdminImportRunner;
 use App\Services\Import\CategoryImporter;
 use App\Services\Import\CourseImporter;
 use App\Services\LexiLingoVocabularySync;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -22,8 +21,6 @@ use Tests\TestCase;
 
 class LexiLingoImportTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

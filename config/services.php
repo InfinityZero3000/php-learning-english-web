@@ -60,4 +60,12 @@ return [
         'ai_retry_delay_ms' => (int) env('LEXILINGO_AI_RETRY_DELAY_MS', 200),
         'max_audio_kb' => (int) env('LEXILINGO_MAX_AUDIO_KB', 10240),
     ],
+    'elasticsearch' => [
+        'host' => env('ELASTICSEARCH_HOST', 'http://elasticsearch:9200'),
+    ],
+    'neo4j' => [
+        'uri' => env('NEO4J_URI', 'bolt://neo4j:7687'),
+        'username' => env('NEO4J_USERNAME', 'neo4j'),
+        'password' => env('NEO4J_PASSWORD'),
+    ],
 ];

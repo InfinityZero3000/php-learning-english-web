@@ -4,15 +4,12 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
 
 class PasswordApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_forgot_password_is_neutral_and_reset_updates_password(): void
     {
         Notification::fake();

@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class QuotaPolicy extends Model
+class QuotaPolicy extends MongoDocument
 {
     protected $fillable = [
         'version', 'limits', 'is_active', 'created_by', 'activated_at',

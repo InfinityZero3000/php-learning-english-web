@@ -5,16 +5,15 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Course;
 use App\Models\Lesson;
 use App\Models\Level;
+use App\Models\Quiz;
 use App\Models\Topic;
+use App\Models\Unit;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class CatalogApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private int $course1Id;
 
     private int $course2Id;
@@ -67,7 +66,14 @@ class CatalogApiTest extends TestCase
         $this->getJson("/api/v1/catalog/courses/{$this->course1Id}")
             ->assertOk()
             ->assertJsonPath('data.slug', 'tieng-anh-co-ban')
-            ->assertJsonStructure(['data' => ['id', 'title', 'slug', 'lessons_count']]);
+            ->assertJsonStructure(['data' => ['id', 'title', 'slug', 'lessons_count']])
+            // Course has 3 lessons total but one ('mau-sac') is still draft; the
+            // count shown to learners must match what they can actually open.
+            ->assertJsonPath('data.lessons_count', 2);
+
+        $this->getJson('/api/v1/catalog/courses?search=Cơ+Bản')
+            ->assertOk()
+            ->assertJsonPath('data.0.lessons_count', 2);
     }
 
     public function test_lessons_listing_returns_published_lessons(): void
@@ -123,5 +129,34 @@ class CatalogApiTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['data' => [['id', 'name', 'slug']], 'meta'])
             ->assertJsonPath('data.0.name', 'Aardvark');
+    }
+
+    public function test_unpublished_content_is_hidden_from_public_catalog(): void
+    {
+        $lesson = Lesson::findOrFail($this->lesson1Id);
+        $course = $lesson->course;
+        Quiz::query()->where('lesson_id', $lesson->id)->update(['status' => 'draft']);
+
+        $this->getJson("/api/v1/catalog/lessons/{$lesson->id}")
+            ->assertOk()
+            ->assertJsonPath('data.quizzes', [])
+            ->assertJsonPath('data.quizzes_count', 0);
+
+        // The lesson list's quiz badge must match the detail page, not count drafts too.
+        $listed = collect($this->getJson('/api/v1/catalog/lessons?per_page=100')->json('data'))
+            ->firstWhere('id', $lesson->id);
+        $this->assertSame(0, $listed['quizzes_count']);
+
+        $unit = Unit::create(['course_id' => $course->id, 'title' => 'Draft unit', 'status' => 'draft']);
+        $lesson->update(['unit_id' => $unit->id]);
+        $this->getJson("/api/v1/catalog/lessons/{$lesson->id}")->assertNotFound();
+        $this->assertNotContains($lesson->id, collect($this->getJson('/api/v1/catalog/lessons?per_page=100')->json('data'))->pluck('id'));
+
+        $lesson->update(['unit_id' => null]);
+        $course->update(['status' => 'draft']);
+        $this->getJson("/api/v1/catalog/courses/{$course->id}")->assertNotFound();
+        $this->getJson("/api/v1/catalog/courses/{$course->id}/lessons")->assertNotFound();
+        $this->getJson("/api/v1/catalog/lessons/{$lesson->id}")->assertNotFound();
+        $this->assertNotContains($lesson->id, collect($this->getJson('/api/v1/catalog/lessons?per_page=100')->json('data'))->pluck('id'));
     }
 }

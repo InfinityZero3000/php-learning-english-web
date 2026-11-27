@@ -4,14 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class GoogleAdminMiddlewareTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_password_authenticated_admin_without_google_marker_is_rejected_and_demoted(): void
     {
         $this->seed();

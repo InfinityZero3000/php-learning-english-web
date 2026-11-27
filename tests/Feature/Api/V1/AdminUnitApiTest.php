@@ -7,14 +7,11 @@ use App\Models\Lesson;
 use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminUnitApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_admin_can_manage_reorder_and_replay_units(): void
     {
         $this->seed();

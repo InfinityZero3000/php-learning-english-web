@@ -5,14 +5,12 @@ namespace Tests\Feature\Api\V1;
 use App\Models\AdminImportRun;
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminUserApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_admin_can_list_users_but_cannot_manage_roles_or_teacher_scope(): void
     {
         $this->seed();
@@ -53,7 +51,7 @@ class AdminUserApiTest extends TestCase
         $this->assertDatabaseMissing('teacher_assignments', [
             'teacher_id' => $teacher->id, 'learner_id' => $learner->id,
         ]);
-        $this->assertDatabaseCount('operations_audits', 3);
+        $this->assertDatabaseCount('operations_audits', 3, 'mongodb');
     }
 
     public function test_role_and_scope_mutations_authorize_before_requiring_fresh_google_verification(): void
@@ -123,7 +121,7 @@ class AdminUserApiTest extends TestCase
         $this->withHeader('X-Request-ID', (string) Str::uuid())
             ->deleteJson("/api/v1/admin/users/{$created['id']}")->assertNoContent();
         $this->assertDatabaseMissing('users', ['id' => $created['id']]);
-        $this->assertDatabaseCount('operations_audits', 2);
+        $this->assertDatabaseCount('operations_audits', 2, 'mongodb');
     }
 
     public function test_super_admin_cannot_delete_own_account(): void
@@ -151,6 +149,61 @@ class AdminUserApiTest extends TestCase
             ->deleteJson("/api/v1/admin/users/{$actor->id}")
             ->assertUnprocessable()->assertJsonValidationErrors('user');
         $this->assertDatabaseHas('users', ['id' => $actor->id]);
+    }
+
+    public function test_admin_can_lock_and_unlock_a_learner_idempotently(): void
+    {
+        $this->seed();
+        $admin = $this->user('admin');
+        $learner = $this->user('learner');
+        DB::table('sessions')->insert([
+            'id' => 'v1-learner-session', 'user_id' => $learner->id, 'ip_address' => '127.0.0.1',
+            'user_agent' => 'test', 'payload' => '', 'last_activity' => time(),
+        ]);
+        $requestId = (string) Str::uuid();
+
+        $this->actingAs($admin)->withHeader('X-Request-ID', $requestId)
+            ->putJson("/api/v1/admin/users/{$learner->id}/lock")
+            ->assertOk()->assertJsonPath('data.locked', true);
+        $this->assertNotNull($learner->fresh()->locked_at);
+        $this->assertDatabaseMissing('sessions', ['id' => 'v1-learner-session']);
+
+        // Idempotent replay with the same request id does not re-audit.
+        $this->withHeader('X-Request-ID', $requestId)
+            ->putJson("/api/v1/admin/users/{$learner->id}/lock")
+            ->assertOk()->assertJsonPath('data.locked', true);
+        $this->assertDatabaseCount('operations_audits', 1, 'mongodb');
+
+        $this->withHeader('X-Request-ID', (string) Str::uuid())
+            ->putJson("/api/v1/admin/users/{$learner->id}/unlock")
+            ->assertOk()->assertJsonPath('data.locked', false);
+        $this->assertNull($learner->fresh()->locked_at);
+        $this->assertDatabaseCount('operations_audits', 2, 'mongodb');
+    }
+
+    public function test_admin_cannot_lock_own_account_via_v1(): void
+    {
+        $this->seed();
+        $admin = $this->user('admin');
+
+        $this->actingAs($admin)->withHeader('X-Request-ID', (string) Str::uuid())
+            ->putJson("/api/v1/admin/users/{$admin->id}/lock")
+            ->assertUnprocessable()->assertJsonValidationErrors('user');
+        $this->assertNull($admin->fresh()->locked_at);
+    }
+
+    public function test_locking_the_last_active_admin_is_blocked_via_v1(): void
+    {
+        $this->seed();
+        User::where('email', 'admin@example.com')->update(['locked_at' => now()]);
+        $staleAdminActor = $this->user('admin');
+        $staleAdminActor->forceFill(['locked_at' => now()])->save();
+        $onlyActiveAdmin = $this->user('admin');
+
+        $this->actingAs($staleAdminActor)->withHeader('X-Request-ID', (string) Str::uuid())
+            ->putJson("/api/v1/admin/users/{$onlyActiveAdmin->id}/lock")
+            ->assertUnprocessable()->assertJsonValidationErrors('user');
+        $this->assertNull($onlyActiveAdmin->fresh()->locked_at);
     }
 
     private function user(string $role): User

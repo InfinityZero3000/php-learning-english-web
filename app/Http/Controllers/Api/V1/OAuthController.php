@@ -45,7 +45,7 @@ class OAuthController extends Controller
         try {
             $socialUser = Socialite::driver($provider)->user();
             $email = $socialUser->getEmail();
-            if (! $email) {
+            if (! $email || data_get($socialUser->user, 'email_verified') === false) {
                 return $this->failure('email_missing');
             }
 
@@ -80,6 +80,9 @@ class OAuthController extends Controller
                 }
             }
             if (! $user->hasVerifiedEmail()) {
+                // Whoever pre-registered this unverified email with a password must not
+                // inherit the account once the real owner proves it via the provider.
+                $user->forceFill(['password' => Str::password(32)])->setRememberToken(Str::random(60));
                 $user->markEmailAsVerified();
             }
 

@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Course;
+use App\Models\Lesson;
+use App\Models\Quiz;
 use App\Support\ApiResponse;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use MongoDB\BSON\UTCDateTime;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LearningController extends Controller
@@ -19,8 +23,10 @@ class LearningController extends Controller
         $this->authorizeRequest($request);
         $enrollments = DB::table('enrollments')->whereBetween('enrolled_at', [$from, $to])->count();
         $completed = DB::table('enrollments')->whereBetween('completed_at', [$from, $to])->count();
-        $correctRate = DB::table('learning_events')->whereBetween('occurred_at', [$from, $to])
-            ->whereNotNull('is_correct')->avg('is_correct');
+        // $avg ignores booleans in Mongo, so derive the rate from two counts (1 kept for rows imported from SQL).
+        $judged = DB::table('learning_events')->whereBetween('occurred_at', [$from, $to])->whereNotNull('is_correct');
+        $judgedCount = (clone $judged)->count();
+        $correctRate = $judgedCount ? (clone $judged)->whereIn('is_correct', [true, 1])->count() / $judgedCount : null;
 
         return ApiResponse::success([
             'type' => 'learning_overview',
@@ -40,16 +46,34 @@ class LearningController extends Controller
     {
         [$from, $to, $meta] = $this->range($request);
         $this->authorizeRequest($request);
-        $byCourse = DB::table('attempts')
-            ->join('quizzes', 'quizzes.id', '=', 'attempts.quiz_id')
-            ->join('lessons', 'lessons.id', '=', 'quizzes.lesson_id')
-            ->join('courses', 'courses.id', '=', 'lessons.course_id')
-            ->whereBetween('attempts.completed_at', [$from, $to])
-            ->groupBy('courses.id', 'courses.title')
-            ->orderBy('courses.id')
-            ->get(['courses.id as course_id', 'courses.title as course_title', DB::raw('COUNT(attempts.id) as attempts'), DB::raw('AVG(attempts.score) as average_score')])
-            ->map(fn ($row) => [...(array) $row, 'attempts' => (int) $row->attempts, 'average_score' => $this->rounded($row->average_score)])
-            ->all();
+        // No joins on Mongo: group attempts per quiz in the database, roll the groups up to courses in PHP.
+        $perQuiz = $this->aggregate('attempts', [
+            ['$match' => $this->between('completed_at', $from, $to)],
+            ['$group' => [
+                '_id' => '$quiz_id', 'attempts' => ['$sum' => 1],
+                'score_sum' => ['$sum' => '$score'],
+                'score_count' => ['$sum' => ['$cond' => [['$isNumber' => '$score'], 1, 0]]],
+            ]],
+        ]);
+        $courseOfQuiz = $this->courseOfLessons(Quiz::query()->whereIn('id', array_column($perQuiz, '_id'))->pluck('lesson_id', 'id')->all());
+        $courses = [];
+        foreach ($perQuiz as $row) {
+            if (($courseId = $courseOfQuiz[$row['_id']] ?? null) === null) {
+                continue; // inner-join semantics: attempts of a deleted quiz/lesson/course do not count
+            }
+            $courses[$courseId]['attempts'] = ($courses[$courseId]['attempts'] ?? 0) + $row['attempts'];
+            $courses[$courseId]['score_sum'] = ($courses[$courseId]['score_sum'] ?? 0) + $row['score_sum'];
+            $courses[$courseId]['score_count'] = ($courses[$courseId]['score_count'] ?? 0) + $row['score_count'];
+        }
+        $titles = $this->courseTitles(array_keys($courses));
+        ksort($courses);
+        $byCourse = [];
+        foreach ($courses as $courseId => $c) {
+            $byCourse[] = [
+                'course_id' => $courseId, 'course_title' => $titles[$courseId], 'attempts' => (int) $c['attempts'],
+                'average_score' => $c['score_count'] ? $this->rounded($c['score_sum'] / $c['score_count']) : null,
+            ];
+        }
 
         return ApiResponse::success([
             'type' => 'quiz_analytics',
@@ -70,9 +94,13 @@ class LearningController extends Controller
             'reviews' => (clone $reviews)->count(),
             'average_stability' => $this->rounded((clone $reviews)->avg('stability')),
             'average_difficulty' => $this->rounded((clone $reviews)->avg('difficulty')),
-            'state_bands' => DB::table('user_vocabularies')->select('state', DB::raw('COUNT(*) as count'))
-                ->groupBy('state')->orderBy('state')->get()
-                ->map(fn ($row) => ['state' => $row->state, 'count' => (int) $row->count])->all(),
+            'state_bands' => array_map(
+                fn (array $row) => ['state' => $row['_id'], 'count' => (int) $row['count']],
+                $this->aggregate('user_vocabularies', [
+                    ['$group' => ['_id' => '$state', 'count' => ['$sum' => 1]]],
+                    ['$sort' => ['_id' => 1]],
+                ]),
+            ),
             'by_date' => $this->dateBuckets('vocabulary_reviews', 'reviewed_at'),
         ], meta: $meta);
     }
@@ -81,12 +109,23 @@ class LearningController extends Controller
     {
         [$from, $to, $meta] = $this->range($request);
         $this->authorizeRequest($request);
-        $byCourse = DB::table('progress')->join('lessons', 'lessons.id', '=', 'progress.lesson_id')
-            ->join('courses', 'courses.id', '=', 'lessons.course_id')
-            ->whereBetween('progress.completed_at', [$from, $to])
-            ->groupBy('courses.id', 'courses.title')->orderBy('courses.id')
-            ->get(['courses.id as course_id', 'courses.title as course_title', DB::raw('COUNT(progress.id) as completed_lessons')])
-            ->map(fn ($row) => [...(array) $row, 'completed_lessons' => (int) $row->completed_lessons])->all();
+        $perLesson = $this->aggregate('progress', [
+            ['$match' => $this->between('completed_at', $from, $to)],
+            ['$group' => ['_id' => '$lesson_id', 'completed' => ['$sum' => 1]]],
+        ]);
+        $courseOfLesson = $this->courseOfLessons(array_fill_keys(array_column($perLesson, '_id'), null), true);
+        $counts = [];
+        foreach ($perLesson as $row) {
+            if (($courseId = $courseOfLesson[$row['_id']] ?? null) !== null) {
+                $counts[$courseId] = ($counts[$courseId] ?? 0) + $row['completed'];
+            }
+        }
+        $titles = $this->courseTitles(array_keys($counts));
+        ksort($counts);
+        $byCourse = [];
+        foreach ($counts as $courseId => $n) {
+            $byCourse[] = ['course_id' => $courseId, 'course_title' => $titles[$courseId], 'completed_lessons' => (int) $n];
+        }
 
         return ApiResponse::success([
             'type' => 'progress_analytics',
@@ -104,11 +143,23 @@ class LearningController extends Controller
         $enrollments = $this->courseCounts('enrollments', 'enrolled_at', $from, $to);
         $started = $this->courseCounts('learning_sessions', 'started_at', $from, $to);
         $completed = $this->courseCounts('enrollments', 'completed_at', $from, $to);
-        $scores = DB::table('attempts')->join('quizzes', 'quizzes.id', '=', 'attempts.quiz_id')
-            ->join('lessons', 'lessons.id', '=', 'quizzes.lesson_id')
-            ->whereBetween('attempts.completed_at', [$from, $to])->groupBy('lessons.course_id')
-            ->pluck(DB::raw('AVG(attempts.score)'), 'lessons.course_id');
-        $courses = DB::table('courses')->orderBy('id')->get(['id', 'title']);
+        $perQuiz = $this->aggregate('attempts', [
+            ['$match' => $this->between('completed_at', $from, $to)],
+            ['$group' => [
+                '_id' => '$quiz_id', 'score_sum' => ['$sum' => '$score'],
+                'score_count' => ['$sum' => ['$cond' => [['$isNumber' => '$score'], 1, 0]]],
+            ]],
+        ]);
+        $courseOfQuiz = $this->courseOfLessons(Quiz::query()->whereIn('id', array_column($perQuiz, '_id'))->pluck('lesson_id', 'id')->all());
+        $sums = [];
+        foreach ($perQuiz as $row) {
+            if (($courseId = $courseOfQuiz[$row['_id']] ?? null) !== null) {
+                $sums[$courseId][0] = ($sums[$courseId][0] ?? 0) + $row['score_sum'];
+                $sums[$courseId][1] = ($sums[$courseId][1] ?? 0) + $row['score_count'];
+            }
+        }
+        $scores = array_map(fn (array $c) => $c[1] ? $c[0] / $c[1] : null, $sums);
+        $courses = Course::query()->orderBy('id')->get(['title']);
 
         return response()->streamDownload(function () use ($courses, $period, $enrollments, $started, $completed, $scores): void {
             $output = fopen('php://output', 'wb');
@@ -117,7 +168,7 @@ class LearningController extends Controller
                 $enrolled = (int) ($enrollments[$course->id] ?? 0);
                 $done = (int) ($completed[$course->id] ?? 0);
                 fputcsv($output, [
-                    $period, $course->id, $this->safeCsv($course->title), $enrolled,
+                    $period, $course->id, $this->safeCsv((string) $course->title), $enrolled,
                     (int) ($started[$course->id] ?? 0), $done,
                     $enrolled ? round($done * 100 / $enrolled, 2) : 0,
                     $this->rounded($scores[$course->id] ?? null),
@@ -149,16 +200,61 @@ class LearningController extends Controller
         // The caller already constrains its aggregate; this helper is used only with fixed internal identifiers.
         [$from, $to] = $this->range(request());
 
-        return DB::table($table)->whereBetween($column, [$from, $to])
-            ->selectRaw("DATE({$column}) as date, COUNT(*) as count")
-            ->groupBy(DB::raw("DATE({$column})"))->orderBy('date')->get()
-            ->map(fn ($row) => ['date' => $row->date, 'count' => (int) $row->count])->all();
+        return array_map(fn (array $row) => ['date' => $row['_id'], 'count' => (int) $row['count']], $this->aggregate($table, [
+            ['$match' => $this->between($column, $from, $to)],
+            ['$group' => [
+                '_id' => ['$dateToString' => ['format' => '%Y-%m-%d', 'date' => '$'.$column, 'timezone' => 'UTC']],
+                'count' => ['$sum' => 1],
+            ]],
+            ['$sort' => ['_id' => 1]],
+        ]));
     }
 
-    private function courseCounts(string $table, string $column, CarbonImmutable $from, CarbonImmutable $to)
+    /** @return array<int, int> course_id => row count */
+    private function courseCounts(string $table, string $column, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        return DB::table($table)->whereBetween($column, [$from, $to])
-            ->groupBy('course_id')->pluck(DB::raw('COUNT(*)'), 'course_id');
+        return collect($this->aggregate($table, [
+            ['$match' => $this->between($column, $from, $to)],
+            ['$group' => ['_id' => '$course_id', 'count' => ['$sum' => 1]]],
+        ]))->pluck('count', '_id')->all();
+    }
+
+    /** Run a raw aggregation; plain arrays out (no BSON objects). */
+    private function aggregate(string $collection, array $pipeline): array
+    {
+        return DB::connection('mongodb')->getCollection($collection)
+            ->aggregate($pipeline, ['typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']])
+            ->toArray();
+    }
+
+    /** Inclusive $match on a date column (same bounds as whereBetween). */
+    private function between(string $column, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return [$column => ['$gte' => new UTCDateTime($from), '$lte' => new UTCDateTime($to)]];
+    }
+
+    /**
+     * id => course_id for lessons. With $keysAreLessonIds the argument's keys are lesson ids;
+     * otherwise it is [key => lesson_id] and the result is keyed by those keys (e.g. quiz id).
+     */
+    private function courseOfLessons(array $lessonIds, bool $keysAreLessonIds = false): array
+    {
+        $lessonOf = $keysAreLessonIds ? array_combine(array_keys($lessonIds), array_keys($lessonIds)) : $lessonIds;
+        $course = Lesson::query()->whereIn('id', array_values(array_unique($lessonOf)))->pluck('course_id', 'id')->all();
+        $map = [];
+        foreach ($lessonOf as $key => $lessonId) {
+            if (isset($course[$lessonId])) {
+                $map[$key] = $course[$lessonId];
+            }
+        }
+
+        return $map;
+    }
+
+    /** @return array<int, string> course_id => title, only for courses that exist */
+    private function courseTitles(array $courseIds): array
+    {
+        return Course::query()->whereIn('id', $courseIds)->pluck('title', 'id')->all();
     }
 
     private function rounded(mixed $value): ?float

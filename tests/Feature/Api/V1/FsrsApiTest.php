@@ -9,15 +9,12 @@ use App\Models\LearningSession;
 use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class FsrsApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_review_is_atomic_and_idempotent(): void
     {
         [$user, , , $state] = $this->context();
@@ -37,7 +34,7 @@ class FsrsApiTest extends TestCase
             ->json('data');
 
         $this->assertDatabaseCount('vocabulary_reviews', 1);
-        $this->assertDatabaseCount('learning_events', 1);
+        $this->assertDatabaseCount('learning_events', 1, 'mongodb');
         $this->assertDatabaseHas('user_vocabularies', ['id' => $state->id, 'revision' => 1]);
 
         $this->actingAs($user)
@@ -46,7 +43,7 @@ class FsrsApiTest extends TestCase
             ->assertOk()
             ->assertExactJson(['data' => $first, 'meta' => []]);
         $this->assertDatabaseCount('vocabulary_reviews', 1);
-        $this->assertDatabaseCount('learning_events', 1);
+        $this->assertDatabaseCount('learning_events', 1, 'mongodb');
     }
 
     public function test_rejects_stale_revision_and_request_id_payload_conflict(): void
@@ -143,7 +140,7 @@ class FsrsApiTest extends TestCase
 
         $this->assertDatabaseHas('user_vocabularies', ['id' => $state->id, 'revision' => 0]);
         $this->assertDatabaseCount('vocabulary_reviews', 0);
-        $this->assertDatabaseCount('learning_events', 0);
+        $this->assertDatabaseCount('learning_events', 0, 'mongodb');
     }
 
     private function context(string $suffix = ''): array

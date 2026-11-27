@@ -8,14 +8,11 @@ use App\Models\OperationsAudit;
 use App\Models\Role;
 use App\Models\StagedItem;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminImportApplyApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_admin_cannot_apply(): void
     {
         $this->seed();

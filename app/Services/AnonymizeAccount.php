@@ -2,6 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Attempt;
+use App\Models\Enrollment;
+use App\Models\LearningSession;
+use App\Models\MediaListeningSession;
 use App\Models\OperationsAudit;
 use App\Models\Role;
 use App\Models\User;
@@ -34,21 +38,22 @@ class AnonymizeAccount
             DB::table('teacher_assignments')->where('learner_id', $id)->orWhere('teacher_id', $id)->delete();
             DB::table('supervision_alerts')->where('learner_id', $id)->where('state', '!=', 'resolved')->delete();
             DB::table('supervision_alerts')->where('learner_id', $id)->where('state', 'resolved')->update([
-                'evidence' => json_encode(['anonymized' => true]),
+                'evidence' => ['anonymized' => true],
                 'resolution_note' => null,
             ]);
             DB::table('supervision_alerts')->where('assignee_id', $id)->update(['assignee_id' => null]);
             DB::table('supervision_alerts')->where('resolved_by', $id)->update(['resolved_by' => null]);
-            DB::table('learning_sessions')->where('user_id', $id)->delete();
-            DB::table('enrollments')->where('user_id', $id)->delete();
-            DB::table('attempts')->where('user_id', $id)->delete();
+            // Từng model để chạy deleteRules (attempt_answers, tham chiếu trong learning_events) — không còn FK.
+            foreach ([LearningSession::class, Enrollment::class, Attempt::class] as $model) {
+                $model::query()->where('user_id', $id)->get()->each->delete();
+            }
             DB::table('progress')->where('user_id', $id)->delete();
             DB::table('bookmarks')->where('user_id', $id)->delete();
-            DB::table('media_listening_sessions')->where('user_id', $id)->delete();
+            MediaListeningSession::where('user_id', $id)->delete();
             DB::table('vocabulary_quiz_sessions')->where('user_id', $id)->delete();
             DB::table('learner_import_runs')->where('user_id', $id)->delete();
             DB::table('learner_notification_reads')->where('user_id', $id)->delete();
-            DB::table('operations_audits')->where('actor_id', $id)->update(['actor_id' => null]);
+            OperationsAudit::where('actor_id', $id)->update(['actor_id' => null]);
             DB::table('alert_rules')->where('created_by', $id)->update(['created_by' => null]);
             DB::table('quota_policies')->where('created_by', $id)->update(['created_by' => null]);
             DB::table('sessions')->where('user_id', $id)->delete();

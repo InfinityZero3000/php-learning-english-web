@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\CascadesDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class LearningSession extends Model
+class LearningSession extends MongoDocument
 {
+    use CascadesDeletes;
+
     protected $fillable = [
         'enrollment_id', 'user_id', 'course_id', 'lesson_id', 'status',
         'started_at', 'completed_at', 'summary',
@@ -18,7 +20,6 @@ class LearningSession extends Model
         return [
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
-            'summary' => 'array',
         ];
     }
 
@@ -45,5 +46,13 @@ class LearningSession extends Model
     public function events(): HasMany
     {
         return $this->hasMany(LearningEvent::class);
+    }
+
+    /** Thay cho FK của schema SQL cũ (xem CascadesDeletes). */
+    protected function deleteRules(): array
+    {
+        return [
+            'nullify' => [[LearningEvent::class, 'learning_session_id']],
+        ];
     }
 }
