@@ -122,15 +122,15 @@ export default function ReviewPage() {
   }
 
   return <div className="mx-auto max-w-3xl space-y-6 pb-8">
-    <header className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-7 text-white shadow-xl sm:p-9">
-      <div aria-hidden="true" className="absolute -right-20 -top-20 h-52 w-52 rounded-full bg-cyan-400/20 blur-3xl" />
+    <header className="relative overflow-hidden rounded-3xl border-2 border-primary/20 bg-gradient-to-br from-[#006590] to-[#0891b2] p-7 text-white shadow-xl sm:p-9">
+      <div aria-hidden="true" className="absolute -right-20 -top-20 h-52 w-52 rounded-full bg-cyan-300/25 blur-3xl" />
       <div className="relative flex items-end justify-between gap-5">
         <div>
-          <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[.2em] text-cyan-300"><IconSparkles className="h-4 w-4" /> FSRS-6 review</p>
+          <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[.2em] text-cyan-100"><IconSparkles className="h-4 w-4" /> FSRS-6 review</p>
           <h2 className="mt-3 font-display text-3xl font-black">{cards.length} từ đến hạn</h2>
-          <p className="mt-2 text-sm text-slate-300">Space để lật · phím 1–4 để đánh giá</p>
+          <p className="mt-2 text-sm text-white/80">Space để lật · phím 1–4 để đánh giá</p>
         </div>
-        <IconRefresh className="h-8 w-8 text-cyan-300" />
+        <IconRefresh className="h-8 w-8 text-cyan-100" />
       </div>
     </header>
 
@@ -140,7 +140,7 @@ export default function ReviewPage() {
       type="button"
       onClick={reveal}
       aria-expanded={revealed}
-      className="group block min-h-96 w-full rounded-[2rem] border border-border bg-card p-8 text-center shadow-xl transition hover:-translate-y-0.5 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:p-12"
+      className="group block min-h-96 w-full rounded-3xl border border-border bg-card p-8 text-center shadow-xl transition hover:-translate-y-0.5 hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary sm:p-12"
     >
       <p className="text-xs font-black uppercase tracking-[.22em] text-muted-foreground">{revealed ? "Đáp án" : "Từ vựng"}</p>
       <p className="mt-10 font-display text-5xl font-black sm:text-6xl">{current.word}</p>

@@ -120,6 +120,11 @@ export const api = {
     request<Envelope<VocabularyItem[]> & { meta: { current_page: number; last_page: number; per_page: number; total: number } }>(
       `/api/v1/vocabulary${toQuery({ search, page, per_page: perPage, topic_id: topicId, saved: saved ? 1 : undefined })}`
     ),
+  vocabularySearch: ({ q, page = 1, limit = 24, topicId, tags }: { q: string; page?: number; limit?: number; topicId?: number; tags?: string }) =>
+    request<Envelope<VocabularySearchHit[]> & { meta: { total: number; page: number; limit: number; source: "elasticsearch" | "mongodb" | string } }>(
+      `/api/v1/vocabulary/search${toQuery({ q, page, limit, topic_id: topicId, tags })}`
+    ),
+  vocabularySuggest: (q: string) => apiRequest<VocabularySuggestion[]>(`/api/v1/vocabulary/suggest${toQuery({ q })}`),
   vocabularyItem: (id: number) => apiRequest<VocabularyItem>(`/api/v1/vocabulary/${id}`),
   catalogTopics: () => apiRequest<CatalogTopic[]>("/api/v1/catalog/topics"),
   bookmarkVocabulary: (id: number, bookmarked: boolean) => apiRequest<{ vocabulary_id: number; bookmarked: boolean }>(`/api/v1/vocabulary/${id}/bookmark`, {
@@ -130,6 +135,8 @@ export const api = {
   catalogCourses: () => request<Envelope<CourseCard[]> & { meta: { total?: number } }>("/api/v1/catalog/courses"),
   catalogCourse: (id: number) => apiRequest<CourseDetail>(`/api/v1/catalog/courses/${id}`),
   coursePath: (id: number) => apiRequest<CourseLearningPath>(`/api/v1/catalog/courses/${id}/path`),
+  lessonPath: (id: number) => request<Envelope<LessonGraphPath> & { meta: { source?: string } }>(`/api/v1/lessons/${id}/path`),
+  leaderboard: (limit = 10) => apiRequest<WeeklyLeaderboard>(`/api/v1/leaderboard${toQuery({ limit })}`),
   catalogCourseLessons: (id: number) => request<Envelope<LessonCard[]> & { meta: { total?: number } }>(`/api/v1/catalog/courses/${id}/lessons?per_page=100`),
   catalogLesson: (id: number) => apiRequest<LessonDetail>(`/api/v1/catalog/lessons/${id}`),
   enrollments: () => apiRequest<Enrollment[]>("/api/v1/enrollments"),
@@ -288,6 +295,15 @@ export type SupervisedProgress = { id: number; lesson_id: number; completed_at: 
 export type CourseProgress = { course: { id: number; title: string }; progress_percent: number; completed_lessons: number; total_lessons: number };
 export type CatalogTopic = { id: number; name: string; slug?: string };
 export type VocabularyItem = { type: "vocabulary"; id: number; external_id?: string; word: string; meaning: string; definition?: string; translation?: Record<string, string>; pronunciation?: string; part_of_speech?: string; difficulty_level?: string; tags?: string[]; external_audio_url?: string; image_url?: string; audio_url?: string; example?: string; topic?: { id: number; name: string } | null; lesson?: { id: number; title: string } | null; is_bookmarked: boolean };
+export type VocabularySearchHit = VocabularyItem & { score?: number | null; highlight?: Record<string, string[]> };
+export type VocabularySuggestion = { id: number; word: string; meaning: string };
+export type LeaderboardEntry = { rank: number; user_id: number; name: string | null; score: number };
+export type WeeklyLeaderboard = { week: string; top: LeaderboardEntry[]; daily_active_users: number };
+export type LessonGraphPath = {
+  lesson_id: number;
+  prerequisites: Array<{ id: number; title: string | null; depth: number }>;
+  related_vocabulary: Array<{ id: number; word: string | null; topic: string | null }>;
+};
 export type LessonQuizSummary = { id: number; lesson_id: number; title: string; passing_score: number; questions_count: number };
 export type LessonQuizAnswer = { id: number; content: string };
 export type LessonQuizQuestion = { id: number; content: string; answers: LessonQuizAnswer[] };

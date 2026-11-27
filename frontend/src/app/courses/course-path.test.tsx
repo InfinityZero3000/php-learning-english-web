@@ -147,4 +147,25 @@ describe("learner course path", () => {
     expect(screen.getByRole("button", { name: "Chưa có bài khả dụng" })).toBeDisabled();
     expect(screen.queryByText("Bạn đã đi hết lộ trình hiện tại")).not.toBeInTheDocument();
   });
+
+  it("loads Neo4j prerequisite chain and related vocabulary on demand", async () => {
+    const graphSpy = vi.spyOn(api, "lessonPath").mockResolvedValue({
+      data: {
+        lesson_id: 12,
+        prerequisites: [{ id: 10, title: "Hello", depth: 1 }],
+        related_vocabulary: [{ id: 55, word: "espresso", topic: "Food" }],
+      },
+      meta: { source: "neo4j" },
+    });
+    render(<CoursePathView courseId={7} />);
+
+    const current = await screen.findByRole("article", { name: "Coffee shop" });
+    expect(graphSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(within(current).getByRole("button", { name: /Chi tiết lộ trình/ }));
+    expect(await within(current).findByText("Chuỗi bài tiên quyết (Neo4j)")).toBeInTheDocument();
+    expect(within(current).getByText("Bậc 1")).toBeInTheDocument();
+    expect(within(current).getByRole("link", { name: /espresso/ })).toHaveAttribute("href", "/vocabulary?word=55");
+    expect(graphSpy).toHaveBeenCalledWith(12);
+  });
 });

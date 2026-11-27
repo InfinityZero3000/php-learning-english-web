@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { IconBulb, IconCheck, IconMicrophone, IconPlayerStop, IconRefresh, IconRobot, IconVolume } from "@tabler/icons-react";
 import { api, type Assistance, type LearningSession, type PronunciationAssessment } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 export default function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const router = useRouter();
   const sessionId = Number(use(params).id);
   const [session, setSession] = useState<LearningSession>();
   const [answer, setAnswer] = useState("");
@@ -147,7 +149,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
     try {
       const completed = await api.completeSession(sessionId);
       sessionStorage.setItem(`session-summary:${sessionId}`, JSON.stringify(completed));
-      window.location.href = `/session/${sessionId}/summary`;
+      router.push(`/session/${sessionId}/summary`);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Không thể hoàn tất phiên.");
       setFinishing(false);

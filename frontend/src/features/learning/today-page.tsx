@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { IconArrowRight, IconBook2, IconBrain, IconClock, IconSchool } from "@tabler/icons-react";
 import { api, ApiError, type Enrollment, type LearningPlan } from "@/lib/api";
@@ -70,6 +71,7 @@ export function TodayPage() {
 }
 
 function PlanItem({ item, onError }: { item: LearningPlan["items"][number]; onError: (message: string) => void }) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const labels = {
     teacher_lesson: "Bài học giáo viên giao",
@@ -88,7 +90,7 @@ function PlanItem({ item, onError }: { item: LearningPlan["items"][number]; onEr
       const session = item.type === "course_activity" || item.type === "pronunciation_task"
         ? await api.startSession(item.id)
         : await api.startAssignment(item.id);
-      window.location.href = `/session/${session.id}`;
+      router.push(`/session/${session.id}`);
     } catch (reason) {
       onError(reason instanceof Error ? reason.message : "Không thể mở hoạt động.");
     }
@@ -102,10 +104,11 @@ function Metric({ icon: Icon, label, value, tone }: { icon: typeof IconBrain; la
 }
 
 function StartButton({ enrollment, onError }: { enrollment: Enrollment; onError: (message: string) => void }) {
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function start() {
     setBusy(true);
-    try { const session = await api.startSession(enrollment.id); window.location.href = `/session/${session.id}`; }
+    try { const session = await api.startSession(enrollment.id); router.push(`/session/${session.id}`); }
     catch (reason) { onError(reason instanceof Error ? reason.message : "Không thể mở phiên học."); }
     finally { setBusy(false); }
   }

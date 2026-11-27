@@ -90,6 +90,14 @@ describe("ProgressPage", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(api, "supervisedDashboard").mockResolvedValue(dashboard);
+    vi.spyOn(api, "leaderboard").mockResolvedValue({
+      week: "2026-W48",
+      daily_active_users: 14,
+      top: [
+        { rank: 1, user_id: 2, name: "Minh Anh", score: 35 },
+        { rank: 2, user_id: 5, name: "Hữu Thắng", score: 28 },
+      ],
+    });
     vi.spyOn(api, "enrollments").mockResolvedValue([]);
     vi.spyOn(api, "listeningProgress").mockResolvedValue([]);
   });
@@ -114,6 +122,9 @@ describe("ProgressPage", () => {
     expect(screen.getByRole("listitem", { name: "Introduce yourself: Chưa hoàn thành" })).toBeInTheDocument();
     expect(screen.getAllByText("Checkpoint").length).toBeGreaterThan(0);
     expect(screen.getByText("Coffee shop listening")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Bảng xếp hạng tuần" })).toBeInTheDocument();
+    expect(screen.getByText("14 người học hôm nay")).toBeInTheDocument();
+    expect(screen.getByText("Minh Anh")).toBeInTheDocument();
     expect(api.enrollments).not.toHaveBeenCalled();
     expect(api.listeningProgress).not.toHaveBeenCalled();
   });
