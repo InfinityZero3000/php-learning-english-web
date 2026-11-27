@@ -28,8 +28,10 @@ use App\Http\Controllers\Api\V1\CatalogController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\EnrollmentController;
 use App\Http\Controllers\Api\V1\FsrsController;
+use App\Http\Controllers\Api\V1\LeaderboardController;
 use App\Http\Controllers\Api\V1\LearnerToolsController;
 use App\Http\Controllers\Api\V1\LearningSessionController;
+use App\Http\Controllers\Api\V1\LessonPathController;
 use App\Http\Controllers\Api\V1\LessonQuizController;
 use App\Http\Controllers\Api\V1\LexiLingoContentController;
 use App\Http\Controllers\Api\V1\MediaListeningController;
@@ -42,6 +44,7 @@ use App\Http\Controllers\Api\V1\TeacherController;
 use App\Http\Controllers\Api\V1\TraceCagController;
 use App\Http\Controllers\Api\V1\VocabularyController;
 use App\Http\Controllers\Api\V1\VocabularyQuizController;
+use App\Http\Controllers\Api\V1\VocabularySearchController;
 use App\Models\Vocabulary;
 use App\Services\VocabularyEnrichmentService;
 use App\Support\ApiResponse;
@@ -68,6 +71,9 @@ Route::prefix('api/v1')->group(function (): void {
     Route::get('/csrf-cookie', fn () => response()->noContent());
     Route::get('/capabilities', [CapabilityController::class, 'index']);
     Route::get('/vocabulary', [VocabularyController::class, 'index']);
+    // search/suggest phải đứng TRƯỚC /vocabulary/{vocabulary} (route đó không có whereNumber).
+    Route::get('/vocabulary/search', [VocabularySearchController::class, 'search']);
+    Route::get('/vocabulary/suggest', [VocabularySearchController::class, 'suggest']);
     Route::get('/vocabulary/{vocabulary}', [VocabularyController::class, 'show']);
     Route::get('/catalog/topics', [CatalogController::class, 'topics']);
     Route::get('/catalog/categories', [CatalogController::class, 'categories']);
@@ -108,6 +114,8 @@ Route::prefix('api/v1')->group(function (): void {
 
     Route::middleware('auth')->group(function (): void {
         Route::get('/catalog/courses/{course}/path', [CatalogController::class, 'coursePath']);
+        Route::get('/leaderboard', [LeaderboardController::class, 'index']);
+        Route::get('/lessons/{lesson}/path', [LessonPathController::class, 'show'])->whereNumber('lesson');
         Route::get('/bookmarks', [BookmarkApiController::class, 'index']);
         Route::post('/bookmarks/vocabulary/{vocabulary}/toggle', [BookmarkApiController::class, 'toggleVocabulary']);
         Route::post('/bookmarks/lesson/{lesson}/toggle', [BookmarkApiController::class, 'toggleLesson']);
@@ -205,6 +213,8 @@ Route::prefix('api/v1')->group(function (): void {
             Route::get('/admin/users/{user}', [AdminUserController::class, 'show']);
             Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy'])->whereNumber('user');
             Route::put('/admin/users/{user}/role', [AdminUserController::class, 'updateRole']);
+            Route::put('/admin/users/{user}/lock', [AdminUserController::class, 'lock'])->whereNumber('user');
+            Route::put('/admin/users/{user}/unlock', [AdminUserController::class, 'unlock'])->whereNumber('user');
             Route::get('/admin/roles', [AdminUserController::class, 'roles']);
             Route::get('/admin/operations/teacher-assignments', [AdminUserController::class, 'teacherAssignments']);
             Route::post('/admin/operations/teacher-assignments', [AdminUserController::class, 'assignTeacher']);
@@ -274,7 +284,7 @@ Route::prefix('api/v1')->group(function (): void {
 });
 
 // Compatibility for the existing admin client while it migrates to the v1 envelope.
-Route::prefix('api/admin')->middleware(['auth', 'role:admin'])->group(function (): void {
+Route::prefix('api/admin')->middleware(['auth', 'google.admin', 'role:admin'])->group(function (): void {
     Route::get('/users', [LegacyAdminUserController::class, 'index']);
     Route::get('/users/{user}', [LegacyAdminUserController::class, 'show']);
     Route::get('/users/{user}/history', [LegacyAdminUserController::class, 'history']);
