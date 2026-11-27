@@ -1,13 +1,14 @@
 # Website học tiếng Anh
 
 Hệ thống học tiếng Anh gồm Laravel API, learner Next.js và admin Next.js của
-Nhóm 8. Trạng thái chức năng và phần còn thiếu được duy trì tại
-[`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md).
+Nhóm 8. Thiết kế CSDL đa mô hình NoSQL và tiến độ triển khai được ghi nhận tại
+[`docs/nosql/SCHEMA.md`](docs/nosql/SCHEMA.md) và [`docs/nosql/PLAN.md`](docs/nosql/PLAN.md).
 
 ## Công nghệ
 
 - Laravel 13, PHP 8.5
-- Nginx 1.28, MySQL 8.4, Redis 8
+- Nginx 1.28, Redis 8 (session/cache/queue/bảng xếp hạng)
+- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (đồ thị lộ trình), Elasticsearch 8 (tìm kiếm từ vựng) — xem [docs/nosql/SCHEMA.md](docs/nosql/SCHEMA.md)
 - Bootstrap 5.3 qua CDN
 - PHPUnit và Laravel Pint
 
@@ -44,10 +45,8 @@ Các biến development quan trọng:
 | `APP_KEY` | Để trống ban đầu | Khóa mã hóa của Laravel; tạo ở bước tiếp theo |
 | `APP_URL` | `http://localhost:8080` | URL chạy local |
 | `APP_PORT` | `8080` | Port website trên máy host |
-| `DB_HOST` | `mysql` | Tên service MySQL trong Docker |
-| `DB_DATABASE` | `english_learning` | Database local |
-| `DB_USERNAME` / `DB_PASSWORD` | `laravel` / `secret` | Tài khoản MySQL local |
-| `DB_ROOT_PASSWORD` | `root` | Mật khẩu root MySQL local |
+| `MONGODB_URI` | `mongodb://mongo:27017/?replicaSet=rs0` | Kết nối MongoDB (replica set rs0 để dùng transaction) |
+| `MONGODB_DATABASE` | `english_learning` | Database local |
 | `REDIS_HOST` | `redis` | Tên service Redis trong Docker |
 
 Các giá trị này chỉ dành cho development. Production/Fly.io phải dùng secrets
@@ -78,28 +77,23 @@ Kiểm tra trạng thái container:
 docker compose ps
 ```
 
-`mysql` và `redis` phải ở trạng thái healthy. Sau đó mở
-<http://localhost:8080>. Adminer để xem dữ liệu MySQL chạy tại
-<http://localhost:8081>.
+`mongo`, `redis`, `elasticsearch` và `neo4j` phải ở trạng thái healthy. Sau đó mở
+<http://localhost:8080>. Các công cụ GUI chỉ có trong `compose.yaml` cho local/dev:
 
-Đăng nhập Adminer bằng:
+| Công cụ | URL | Dùng cho |
+|---|---|---|
+| mongo-express | <http://localhost:8082> | Xem/sửa document MongoDB |
+| Redis Commander | <http://localhost:8083> | Xem key, ZSET, HyperLogLog |
+| Neo4j Browser | <http://localhost:7474> | Truy vấn Cypher (user `neo4j`) |
 
-| Trường | Giá trị local |
-|---|---|
-| System | `MySQL` |
-| Server | `mysql` |
-| Username | Giá trị `DB_USERNAME` |
-| Password | Giá trị `DB_PASSWORD` |
-| Database | Giá trị `DB_DATABASE` |
-
-Adminer chỉ có trong `compose.yaml` cho local/dev, không được deploy lên Fly
-production.
+Dữ liệu mẫu cho demo: `docker compose exec app php artisan db:seed --class=MongoSeeder`.
+Backup/restore/import/export: [docs/nosql/BACKUP_RESTORE.md](docs/nosql/BACKUP_RESTORE.md).
 
 ### 5. Làm việc hằng ngày
 
 ```bash
 docker compose up -d
-docker compose exec app php artisan migrate
+docker compose exec app php artisan migrate   # tạo index MongoDB + role hệ thống
 docker compose exec app php artisan test
 ```
 
@@ -109,12 +103,12 @@ Dừng project mà vẫn giữ database:
 docker compose down
 ```
 
-Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MySQL/Redis local.
+Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MongoDB/Redis/Neo4j/Elasticsearch local.
 
 Các điểm kiểm tra:
 
 - `GET /`: chuyển sang learner frontend đã cấu hình.
-- `GET /health`: readiness check cho ứng dụng, MySQL và Redis đang sử dụng.
+- `GET /health`: readiness check cho ứng dụng, MongoDB và Redis đang sử dụng.
 - `GET /admin`: chuyển sang admin Next.js; admin dùng xác thực session.
 - `GET /api/status`: `{"status":"ok","version":"v1"}`.
 
@@ -160,8 +154,8 @@ biết chi tiết từng folder.
 - `frontend/`: giao diện learner Next.js.
 - `admin-frontend/`: giao diện admin và super admin Next.js.
 - `routes`: điểm vào web và API.
-- `docs/PROJECT_PLAN.md`: phân chia nhiệm vụ và phụ thuộc.
-- `docs/CURRENT_STATUS.md`: trạng thái triển khai và backlog hiện hành.
+- `docs/nosql/PLAN.md`: kế hoạch triển khai và tiến độ đề tài NoSQL.
+- `docs/nosql/SCHEMA.md`: thiết kế CSDL đa mô hình (MongoDB, Redis, Neo4j, Elasticsearch).
 - `docs/USER_GUIDE.md`: hướng dẫn learner, teacher, admin và super admin.
 - `docs/architecture.md`: ranh giới hệ thống và luồng dữ liệu.
 - `docs/DEVELOPMENT_WORKFLOW.md`: branch, push, Pull Request, PHPUnit và CI/CD Fly.io.
@@ -171,19 +165,18 @@ Controller, Form Request, Policy, Resource và Service chỉ được tạo khi 
 
 ## Xử lý lỗi thường gặp
 
-- **Port 8080, 3306 hoặc 6379 bị chiếm:** đổi `APP_PORT`, `FORWARD_DB_PORT` hoặc `FORWARD_REDIS_PORT` trong `.env`, rồi chạy lại Compose.
+- **Port 8080, 27017 hoặc 6379 bị chiếm:** đổi `APP_PORT`, `FORWARD_MONGO_PORT` hoặc `FORWARD_REDIS_PORT` trong `.env`, rồi chạy lại Compose.
 - **Thiếu application key:** chạy `docker compose exec app php artisan key:generate`.
-- **Không kết nối MySQL:** kiểm tra `docker compose ps`; `mysql` phải ở trạng thái healthy và `DB_HOST=mysql`.
+- **Không kết nối MongoDB:** kiểm tra `docker compose ps`; `mongo` phải healthy và `MONGODB_URI` trỏ `mongo` (replica set `rs0`).
 - **Không ghi được storage:** chạy `docker compose exec app chmod -R ug+rw storage bootstrap/cache`.
 - **Thay đổi env chưa có hiệu lực:** chạy `docker compose exec app php artisan config:clear`.
-- **Muốn làm sạch database dev:** chạy `docker compose exec app php artisan migrate:fresh --seed` (lệnh này xóa dữ liệu hiện có).
+- **Muốn làm sạch database dev:** chạy `docker compose exec app php artisan migrate:fresh --seed` (lệnh này xóa mọi collection hiện có).
 
 ## Trạng thái triển khai
 
 Auth/profile, catalog, quiz, progress, FSRS, learning session, teacher,
-admin/super-admin và hai giao diện Next.js đã có implementation và test. Các
-việc còn lại trước release chủ yếu là đồng bộ OpenAPI, xác minh LexiLingo và
-smoke/rollback trên production; xem
-[`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md).
+admin/super-admin, tích hợp đa mô hình NoSQL (MongoDB, Redis, Neo4j, Elasticsearch)
+và hai giao diện Next.js đã có implementation và test. Xem chi tiết tại
+[`docs/nosql/PLAN.md`](docs/nosql/PLAN.md) và [`docs/PRODUCTION_ENV.md`](docs/PRODUCTION_ENV.md).
 
 Quy trình cộng tác và tự động deploy được mô tả tại [Development Workflow](docs/DEVELOPMENT_WORKFLOW.md).

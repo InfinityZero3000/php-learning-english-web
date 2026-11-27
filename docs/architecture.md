@@ -1,11 +1,13 @@
 # Kiến trúc hệ thống
 
-Cập nhật: 29/07/2026.
+Cập nhật: 26/11/2026 (bỏ MySQL, chuyển sang MongoDB — xem `docs/nosql/SCHEMA.md`).
 
 ```text
 Learner Next.js ─┐
-                 ├─ same-origin /api rewrite ─ Laravel ─ MySQL
-Admin Next.js ───┘                              ├─ Redis cache/queue
+                 ├─ same-origin /api rewrite ─ Laravel ─ MongoDB (dữ liệu chính, replica set)
+Admin Next.js ───┘                              ├─ Redis session/cache/queue, leaderboard
+                                                ├─ Neo4j lộ trình học (dựng lại từ MongoDB)
+                                                ├─ Elasticsearch tìm từ vựng (dựng lại từ MongoDB)
                                                 └─ LexiLingo backend/AI
 ```
 
@@ -15,13 +17,13 @@ Admin Next.js ───┘                              ├─ Redis cache/queue
   không dùng bearer token.
 - `routes/spa.php` chứa API cần session. `routes/web.php` giữ callback/tên route
   tương thích và chuyển giao diện cũ sang Next.js.
-- Dữ liệu catalog được import vào MySQL theo `external_id`; request học đọc dữ
+- Dữ liệu catalog được import vào MongoDB theo `(source_system, external_id)`; request học đọc dữ
   liệu local. AI HTTP được Laravel proxy server-to-server với timeout, giới hạn
   và lỗi đã chuẩn hóa.
 - Admin thường quản lý nội dung/tổng hợp. Super admin mới thấy operations,
   quota, alert rule, audit và teacher scope. Backend luôn kiểm tra capability,
   không dựa vào việc ẩn menu.
 
-Chi tiết trạng thái và giới hạn hiện tại nằm tại
-[`CURRENT_STATUS.md`](CURRENT_STATUS.md); cấu hình production nằm tại
+Chi tiết thiết kế lưu trữ đa mô hình nằm tại
+[`nosql/SCHEMA.md`](nosql/SCHEMA.md); cấu hình production nằm tại
 [`PRODUCTION_ENV.md`](PRODUCTION_ENV.md).

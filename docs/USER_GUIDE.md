@@ -40,5 +40,5 @@ Teacher không có quyền xem learner ngoài scope.
 - AI/import/listening lỗi upstream: kiểm tra biến môi trường và health trước;
   không đưa secret vào ảnh chụp hoặc log hỗ trợ.
 
-Các gap đã biết và trạng thái test mới nhất nằm tại
-[`CURRENT_STATUS.md`](CURRENT_STATUS.md).
+Thiết kế CSDL và trạng thái triển khai mới nhất nằm tại
+[`nosql/SCHEMA.md`](nosql/SCHEMA.md) và [`nosql/PLAN.md`](nosql/PLAN.md).

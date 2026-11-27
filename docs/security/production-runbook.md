@@ -16,9 +16,9 @@ Trước khi deploy, hãy kiểm tra và thiết lập các biến môi trườn
 ```bash
 # Thiết lập Laravel secrets trên Fly.io
 fly secrets set APP_KEY="base64:your-laravel-key"
-fly secrets set DB_HOST="your-db-host" DB_DATABASE="your-db-name" DB_USERNAME="your-db-user" DB_PASSWORD="your-db-password"
+fly secrets set MONGODB_URI="mongodb+srv://user:password@cluster-host/?retryWrites=true&w=majority&serverSelectionTimeoutMS=3000"
 fly secrets set REDIS_URL="redis://your-redis-url"
-fly secrets set LEXILINGO_IMPORT_KEY="your-import-key" LEXILINGO_AI_SERVICE_SECRET="your-ai-secret"
+fly secrets set LEXILINGO_PARTNER_API_KEY="your-partner-api-key" LEXILINGO_AI_SERVICE_SECRET="your-ai-secret"
 ```
 
 ### Bước 2: Deploy Backend lên Fly.io
@@ -105,27 +105,29 @@ fly deploy --image registry.fly.io/linguist:v12
 
 ## 2b. Diễn tập Backup / Restore dữ liệu
 
-Dùng MySQL option file để credential không lọt vào shell history hay process
-list. Không bao giờ restore vào production trong lúc diễn tập.
+Atlas đã có backup tự động của cluster; diễn tập dưới đây kiểm tra được việc
+khôi phục bằng công cụ chuẩn. Dùng file `--config` (YAML, `chmod 600`, chứa
+`uri:`) để connection string không lọt vào shell history hay process list.
+Không bao giờ restore vào production trong lúc diễn tập.
 
 ```bash
-# 1. Backup nhất quán từ production (chỉ đọc)
-mysqldump --defaults-extra-file="$PROD_MYSQL_CNF" \
-  --single-transaction --routines --triggers "$DB_DATABASE" > "$BACKUP_FILE"
+# 1. Backup từ production (chỉ đọc, đọc từ secondary để không tải primary)
+mongodump --config="$PROD_MONGO_CFG" --db="$MONGODB_DATABASE" \
+  --readPreference=secondaryPreferred --archive="$BACKUP_FILE" --gzip
 shasum -a 256 "$BACKUP_FILE"          # ghi checksum vào file bằng chứng
 
 # 2. Chốt cứng đích restore trước khi ghi bất kỳ byte nào
-test -n "$RESTORE_DB_DATABASE"
-test "$RESTORE_DB_DATABASE" != "$DB_DATABASE"
-case "$RESTORE_DB_DATABASE" in restore_rehearsal_*) ;; *) echo 'Sai quy ước tên'; exit 1;; esac
-mysql --defaults-extra-file="$RESTORE_MYSQL_CNF" -N -e 'SELECT DATABASE()' \
-  | grep -qx "$RESTORE_DB_DATABASE" || { echo 'Option file trỏ sai DB'; exit 1; }
+test -n "$RESTORE_DB"
+test "$RESTORE_DB" != "$MONGODB_DATABASE"
+case "$RESTORE_DB" in restore_rehearsal_*) ;; *) echo 'Sai quy ước tên'; exit 1;; esac
 
-# 3. Restore và đối chiếu
-mysql --defaults-extra-file="$RESTORE_MYSQL_CNF" "$RESTORE_DB_DATABASE" < "$BACKUP_FILE"
+# 3. Restore sang DB diễn tập (đổi tên namespace, không bao giờ ghi vào DB production) và đối chiếu
+mongorestore --config="$RESTORE_MONGO_CFG" --archive="$BACKUP_FILE" --gzip \
+  --nsFrom="$MONGODB_DATABASE.*" --nsTo="$RESTORE_DB.*" --drop
 ```
 
-Sau restore: so row count và checksum các bảng trọng yếu, rồi chạy health check
+Sau restore: so số document (`db.<collection>.countDocuments()`) các collection trọng yếu,
+kiểm tra index đã được khôi phục (`getIndexes()`), rồi chạy health check
 ứng dụng trỏ vào đích restore. Ghi vào file bằng chứng: checksum/định danh
 backup, đích restore, deployment reference của backend + learner + admin, và thứ
 tự rollback (**tắt đường ghi trước, rollback deploy sau**) cùng quyết định có
@@ -143,6 +145,6 @@ Sau khi hoàn tất quá trình deploy, người vận hành phải thực hiệ
 | 2 | `GET /api/v1/health` | Trả về HTTP 200 `{ "status": "ok", "version": "v1" }`. | [ ] |
 | 3 | Đăng nhập hệ thống | Đăng nhập thành công, nhận token và lưu session. | [ ] |
 | 4 | Gọi `/api/v1/auth/me` | Trả về thông tin user đã đăng nhập chính xác. | [ ] |
-| 5 | Giao diện học tập | Lấy danh sách danh mục và khoá học từ local MySQL ổn định. | [ ] |
+| 5 | Giao diện học tập | Lấy danh sách danh mục và khoá học từ MongoDB ổn định. | [ ] |
 | 6 | Ghi nhận log | Kiểm tra log console trên Fly.io (`fly logs`) xem có định dạng context `request_id`, `user_id` không. | [ ] |
 | 7 | Tải file Audio / Dịch thuật | Thử gọi tính năng AI xem proxy kết nối sang LexiLingo API có bị lỗi gì không. | [ ] |
