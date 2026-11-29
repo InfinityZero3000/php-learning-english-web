@@ -1,6 +1,7 @@
-# Mã nguồn sơ đồ — Hệ thống học tiếng Anh
+# Mã nguồn sơ đồ — Hệ thống học tiếng Anh (Kiến trúc Đa mô hình NoSQL v2.0)
 
 PlantUML: dán vào https://www.plantuml.com/plantuml hoặc plantuml.online. DBML: dán vào https://dbdiagram.io/d.
+Kiến trúc lưu trữ đa mô hình (Polyglot Persistence): **MongoDB 8** (CSDL chính — 40 collections, Replica Set `rs0`), **Redis 8** (Session, Cache, Queue, ZSET Leaderboard, HyperLogLog DAU), **Neo4j 5** (Đồ thị lộ trình tiên quyết & từ vựng đồng chủ đề), **Elasticsearch 8** (Tìm kiếm từ vựng mờ Fuzzy & gợi ý Edge-Ngram Autocomplete).
 
 ## 1. Use Case (PlantUML)
 
@@ -18,43 +19,49 @@ actor "Khách\n(Guest)" as Guest
 actor "Người học\n(Learner)" as Learner
 Learner --|> Guest
 
-rectangle "HỆ THỐNG HỌC TIẾNG ANH — Nhóm chức năng Người học" {
+rectangle "HỆ THỐNG HỌC TIẾNG ANH ĐA MÔ HÌNH NOSQL — Nhóm chức năng Người học" {
   usecase "Đăng ký tài khoản" as UC1
   usecase "Đăng nhập bằng\nemail/mật khẩu" as UC2
   usecase "Đăng nhập qua\nGoogle / Facebook" as UC3
   usecase "Xác minh email /\nQuên mật khẩu" as UC4
-  usecase "Xem danh mục\nkhóa học, bài học" as UC5
+  usecase "Xem danh mục\nkhóa học, bài học (MongoDB)" as UC5
   usecase "Đăng ký khóa học\n(Enrollment)" as UC6
   usecase "Học bài học\n(Learning Session)" as UC7
   usecase "Làm quiz bài học" as UC8
   usecase "Xem kết quả &\ntiến độ học tập" as UC9
   usecase "Đánh dấu hoàn\nthành bài học" as UC10
-  usecase "Tra từ / Xem\ntừ vựng" as UC11
+  usecase "Tìm kiếm từ vựng mờ (Fuzzy)\n& Gợi ý Autocomplete (Elasticsearch)" as UC11
   usecase "Ôn từ vựng theo\nFSRS (Flashcard)" as UC12
   usecase "Làm quiz từ vựng" as UC13
   usecase "Đánh dấu ghi nhớ\n(Bookmark)" as UC14
   usecase "Luyện nghe\n(Media Listening)" as UC15
   usecase "Xem thông báo" as UC16
+  usecase "Xem chuỗi bài tiên quyết\n& từ liên quan (Neo4j Graph)" as UC17
+  usecase "Xem bảng xếp hạng tuần\n& DAU (Redis ZSET / HLL)" as UC18
 }
 
 Guest --> UC1
 Guest --> UC2
 Guest --> UC3
 Guest --> UC4
+Guest --> UC11
 Learner --> UC5
 Learner --> UC6
 Learner --> UC7
 Learner --> UC8
 Learner --> UC9
 Learner --> UC10
-Learner --> UC11
 Learner --> UC12
 Learner --> UC13
 Learner --> UC14
 Learner --> UC15
 Learner --> UC16
+Learner --> UC17
+Learner --> UC18
 UC7 ..> UC6 : <<include>>
 UC8 ..> UC7 : <<include>>
+UC17 ..> UC5 : <<extend>>
+UC18 ..> UC9 : <<extend>>
 @enduml
 ```
 
@@ -1287,4 +1294,122 @@ else Học viên được gán
 end
 @enduml
 ```
+
+### 5.5. Tìm kiếm Từ vựng Mờ & Autocomplete (Elasticsearch + Fallback MongoDB)
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam sequenceMessageAlign center
+skinparam ParticipantPadding 20
+autonumber
+actor "Người học" as U
+participant "Giao diện\nTừ vựng" as FE
+participant "VocabularySearch\nController" as BE
+participant "VocabularySearch\nService" as SV
+database "Elasticsearch 8\n(Index vocabularies)" as ES
+database "MongoDB 8\n(Collection vocabularies)" as MDB
+
+U -> FE : Gõ từ khóa (vd: "aple") và chọn bộ lọc
+FE -> BE : GET /api/v1/vocabulary/search?q=aple&tags=fruit
+BE -> SV : search("aple", filters, page, limit, userId)
+SV -> ES : POST /vocabularies/_search (multi_match fuzziness=AUTO + term filters + highlight)
+alt Elasticsearch phản hồi thành công
+  ES --> SV : Danh sách hits (_id, _score, highlight)
+  SV -> MDB : Vocabulary::with(topic, lesson)->whereIn('_id', ids) + is_bookmarked
+  MDB --> SV : Dữ liệu thực thể mới nhất (bỏ từ đã xóa ở MongoDB)
+  SV --> BE : { hits, total, source: "elasticsearch" }
+else Elasticsearch lỗi hoặc tắt
+  ES --x SV : ConnectionException / 5xx
+  SV -> MDB : Truy vấn dự phòng regex (word/meaning/definition like "%aple%")
+  MDB --> SV : Danh sách Vocabulary khớp
+  SV --> BE : { hits, total, source: "mongodb" }
+end
+BE --> FE : JSON { data: hits, meta: { total, page, limit, source } }
+FE --> U : Hiển thị thẻ từ vựng + Badge nguồn dữ liệu
+@enduml
+```
+
+### 5.6. Đồng bộ & Truy vấn Đồ thị Lộ trình Bài học trên Neo4j
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam sequenceMessageAlign center
+skinparam ParticipantPadding 20
+autonumber
+actor "Người học" as U
+participant "Giao diện\nLộ trình (/courses/[id])" as FE
+participant "LessonPath\nController" as BE
+participant "GraphSync\nService" as GS
+database "Neo4j 5\n(Property Graph)" as N4J
+database "MongoDB 8\n(Catalog Collections)" as MDB
+
+U -> FE : Bấm "Chi tiết lộ trình" trên Bài học #L
+FE -> BE : GET /api/v1/lessons/{L}/path
+BE -> MDB : Lesson::visibleToLearners()->find(L)
+MDB --> BE : Bài học đã xuất bản
+BE -> GS : lessonPath(L)
+GS -> N4J : Cypher MATCH p = (l:Lesson {id: $id})-[:REQUIRES*1..]->(pre:Lesson)
+N4J --> GS : Chuỗi bài tiên quyết đệ quy kèm độ sâu (depth)
+GS -> N4J : Cypher MATCH (l)-[:TEACHES]->(:Vocabulary)-[:IN_TOPIC]->(t:Topic)<-[:IN_TOPIC]-(v:Vocabulary)
+N4J --> GS : Danh sách từ vựng liên quan cùng chủ đề
+BE -> MDB : Kiểm tra quyền hiển thị (visibleToLearners) của các bài học & từ vựng
+MDB --> BE : Danh sách ID hợp lệ
+BE --> FE : JSON { lesson_id, prerequisites, related_vocabulary, meta: { source: "neo4j" } }
+FE --> U : Hiển thị chuỗi bài tiên quyết theo bậc & từ vựng mở rộng
+@enduml
+```
+
+### 5.7. Ghi nhận Sự kiện Học tập & Cập nhật Bảng xếp hạng Tuần / DAU trên Redis
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 15
+skinparam dpi 200
+skinparam sequenceMessageAlign center
+skinparam ParticipantPadding 20
+autonumber
+actor "Người học" as U
+participant "Giao diện\nPhiên học / Tiến độ" as FE
+participant "Laravel API" as BE
+participant "LearningEvent\nObserver" as OBS
+participant "Leaderboard\nService" as LB
+database "MongoDB 8\n(learning_events, users)" as MDB
+database "Redis 8\n(ZSET & HyperLogLog)" as RDS
+
+U -> FE : Gửi câu trả lời đúng trong phiên học
+FE -> BE : POST /api/v1/learning/sessions/{id}/attempts
+BE -> MDB : Tạo document LearningEvent (trong Transaction)
+MDB -> OBS : Sự kiện eloquent.created: LearningEvent
+OBS -> LB : increment(userId) [khi event_type=answer & is_correct=true]
+LB -> RDS : ZINCRBY leaderboard:{YYYY-Www} 1 "{userId}" + EXPIRE 14d
+OBS -> LB : trackActive(userId)
+LB -> RDS : PFADD dau:{YYYY-MM-DD} "{userId}" + EXPIRE 14d
+BE --> FE : Kết quả chấm { event_id, is_correct: true }
+
+U -> FE : Mở trang Tiến độ (/progress)
+FE -> BE : GET /api/v1/leaderboard?limit=5
+BE -> LB : top(5) & dailyActiveUsers()
+LB -> RDS : ZREVRANGE leaderboard:{YYYY-Www} 0 4 WITHSCORES
+RDS --> LB : Top 5 { user_id => score }
+LB -> MDB : User::whereIn('_id', userIds)->pluck('name', 'id') (1 query duy nhất)
+MDB --> LB : Map { user_id => name }
+LB -> RDS : PFCOUNT dau:{YYYY-MM-DD}
+RDS --> LB : Số người học hoạt động trong ngày
+BE --> FE : JSON { week, top, daily_active_users }
+@enduml
+```
+
 

@@ -9,7 +9,7 @@ CSDL chính (toàn bộ dữ liệu, đã bỏ MySQL), kết hợp Redis, Neo4j,
 | CSDL | Mô hình | Dữ liệu / chức năng trong app | Vì sao hợp |
 |---|---|---|---|
 | **MongoDB** (CSDL chính) | Document | Toàn bộ 40 collection: users/roles, catalog, học tập (enrollments, progress, attempts…), sự kiện & nhật ký | Schema linh hoạt (dữ liệu lồng nhau), ghi nhiều, aggregation; transaction trên replica set + unique index thay ràng buộc SQL |
-| **Redis** | Key-value / cấu trúc | Session, cache, queue; bảng xếp hạng tuần (ZSET), người dùng hoạt động theo ngày (HyperLogLog) | Đọc/ghi in-memory, ZSET cho top-N |
+| **Redis** | Key-value / cấu trúc | Session, cache, queue; bảng xếp hạng tuần (ZSET), người dùng hoạt động theo ngày![alt text](image.png) (HyperLogLog) | Đọc/ghi in-memory, ZSET cho top-N |
 | **Neo4j** | Đồ thị | `(Course)-[:HAS_UNIT]->(Unit)-[:HAS_LESSON]->(Lesson)`, `(Lesson)-[:REQUIRES]->(Lesson)`, `(Lesson)-[:TEACHES]->(Vocabulary)-[:IN_TOPIC]->(Topic)` | Truy vấn lộ trình học / tiên quyết / từ liên quan theo chủ đề bằng traversal |
 | **Elasticsearch** | Search engine | Index `vocabularies`: tìm full-text, fuzzy, autocomplete (edge-ngram) | Tìm kiếm từ vựng có lỗi chính tả, gợi ý khi gõ |
 
@@ -79,3 +79,9 @@ Redis `BGSAVE` + copy RDB, Neo4j `neo4j-admin dump`, ES snapshot (fs repo). Có 
   - **Neo4j**: xem chuỗi bài học tiên quyết đệ quy & từ vựng liên quan cùng chủ đề ngay trên từng bài học ở trang Lộ trình khóa học (`/courses/[id]`).
 - [x] Bổ sung bộ truy vấn `docs/nosql/queries.redis.txt` (8 cơ bản + 7 nâng cao: ZSET, `ZUNIONSTORE`/`ZINTERSTORE`, HyperLogLog `PFCOUNT`/`PFMERGE`).
 - [x] Dọn dẹp nợ kỹ thuật: đồng bộ kiểu `event_id` số nguyên trên OpenAPI & `frontend/src/lib/api.ts`, hỗ trợ lọc `tags` trên `/api/v1/vocabulary/search` (cả ES và MongoDB fallback), xoá dependency thừa `elasticsearch/elasticsearch`, xoá index `legacy_id` cũ và sửa toàn bộ liên kết tài liệu hỏng.
+
+## Cập nhật 2026-11-29 — kiểm thử E2E 4 CSDL thật, kịch bản Demo 1-lệnh & SRS v2.0
+- [x] Mở rộng `MongoSeeder` nạp đủ catalog đa mô hình (2 `CourseCategory`, 2 `Course`, 2 `Unit`, 6 `Lesson`, chuỗi tiên quyết 2 bậc `lesson_prerequisites`, 16 `Vocabulary` đa chủ đề kèm `tags`/`translation`, `VocabularyDeck`, 60 `LearningAssistanceResult` cho `$lookup` N7) và đẩy điểm xếp hạng tuần + DAU trực tiếp sang Redis (`LeaderboardService`).
+- [x] Bổ sung `tests/Feature/NoSql/PolyglotLiveE2ETest.php` (4 test E2E thật, 38 assertions, không mock) và `scripts/nosql/demo-e2e.sh` (khởi động 4 CSDL + GUI, migrate, seed, `nosql:sync-graph`, `nosql:index-search --fresh`, chạy truy vấn mẫu trên cả 4 CSDL và chạy E2E test).
+- [x] Tự động chuyển `REDIS_CLIENT` sang `predis` khi máy host chưa cài `ext-redis` (`config/database.php`).
+- [x] Biên soạn mới bộ tài liệu **SRS v2.0 — Hệ thống Học tiếng Anh Đa mô hình NoSQL** tại `docs/SRS_NoSQL_System.md`, cập nhật `docs/SRS_Diagrams_Code.md` và xuất file Word chuẩn định dạng tại `docs/STT-11_SRS_UngDungHocTiengAnh.docx`.
