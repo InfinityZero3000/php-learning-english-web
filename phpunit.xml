@@ -27,7 +27,7 @@
         <env name="DB_CONNECTION" value="mongodb"/>
         <!-- Mongo của docker compose (replica set rs0, cổng 27017 mở ra host): directConnection để driver không đi tìm host "mongo" -->
         <env name="MONGODB_URI" value="mongodb://127.0.0.1:27017/?directConnection=true&amp;w=1&amp;journal=false"/>
-        <env name="MONGODB_DATABASE" value="english_learning_test"/>
+        <env name="MONGODB_DATABASE" value="english_learning_test" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
