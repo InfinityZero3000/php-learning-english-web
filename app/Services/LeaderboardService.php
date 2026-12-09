@@ -77,6 +77,16 @@ class LeaderboardService
         return $rows;
     }
 
+    /** Gỡ user khỏi các bảng tuần còn sống (tuần này + tuần trước, TTL 14 ngày) — dùng khi xoá/ẩn danh tài khoản. */
+    public function forget(int $userId): void
+    {
+        $this->safe(function () use ($userId): void {
+            foreach ([now(), now()->subWeek()] as $at) {
+                Redis::zrem($this->weekKey($at), (string) $userId);
+            }
+        }, null);
+    }
+
     private function safe(callable $fn, mixed $fallback): mixed
     {
         try {

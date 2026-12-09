@@ -77,6 +77,9 @@ class AnonymizeAccount
             ]);
         });
 
+        // Sau commit: điểm xếp hạng nằm ở Redis (ngoài transaction Mongo), lỗi Redis không làm hỏng việc ẩn danh.
+        app(LeaderboardService::class)->forget($user->id);
+
         $user->refresh();
     }
 }

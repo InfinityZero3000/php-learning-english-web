@@ -54,8 +54,20 @@ class LeaderboardTest extends TestCase
         ], $top);
     }
 
+    public function test_forget_removes_user_from_current_and_previous_week(): void
+    {
+        $service = new LeaderboardService;
+        Redis::shouldReceive('zrem')->once()->with($service->weekKey(), '7');
+        Redis::shouldReceive('zrem')->once()->with($service->weekKey(now()->subWeek()), '7');
+
+        $service->forget(7);
+    }
+
     public function test_redis_outage_never_throws(): void
     {
+        Redis::shouldReceive('zrem')->andThrow(new RuntimeException('down'));
+        (new LeaderboardService)->forget(1);
+
         Redis::shouldReceive('zincrby')->andThrow(new RuntimeException('down'));
         Redis::shouldReceive('pfadd')->andThrow(new RuntimeException('down'));
         Redis::shouldReceive('pfcount')->andThrow(new RuntimeException('down'));

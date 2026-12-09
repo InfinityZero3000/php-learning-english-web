@@ -22,6 +22,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('supervision:evaluate')->dailyAt('02:00')->withoutOverlapping();
+
+        // ES/Neo4j là bản sao dựng lại từ MongoDB: chạy định kỳ để dữ liệu admin vừa thêm xuất hiện ở search/graph.
+        $nosqlSync = fn () => (bool) config('services.nosql.sync_schedule');
+        $schedule->command('nosql:index-search')->everyFiveMinutes()->withoutOverlapping()->when($nosqlSync);
+        $schedule->command('nosql:sync-graph')->everyFiveMinutes()->withoutOverlapping()->when($nosqlSync);
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(LogContextMiddleware::class);

@@ -21,6 +21,32 @@ services:
       neo4j:
         condition: service_healthy
 
+  # Chạy `schedule:run` mỗi phút: supervision:evaluate + đồng bộ Elasticsearch/Neo4j từ MongoDB.
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    working_dir: /var/www/html
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      NOSQL_SYNC_SCHEDULE: "true"
+    volumes:
+      - .:/var/www/html
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.28-alpine
     ports:

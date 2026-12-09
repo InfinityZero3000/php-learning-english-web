@@ -85,3 +85,7 @@ Redis `BGSAVE` + copy RDB, Neo4j `neo4j-admin dump`, ES snapshot (fs repo). Có 
 - [x] Bổ sung `tests/Feature/NoSql/PolyglotLiveE2ETest.php` (4 test E2E thật, 38 assertions, không mock) và `scripts/nosql/demo-e2e.sh` (khởi động 4 CSDL + GUI, migrate, seed, `nosql:sync-graph`, `nosql:index-search --fresh`, chạy truy vấn mẫu trên cả 4 CSDL và chạy E2E test).
 - [x] Tự động chuyển `REDIS_CLIENT` sang `predis` khi máy host chưa cài `ext-redis` (`config/database.php`).
 - [x] Biên soạn mới bộ tài liệu **SRS v2.0 — Hệ thống Học tiếng Anh Đa mô hình NoSQL** tại `docs/SRS_NoSQL_System.md`, cập nhật `docs/SRS_Diagrams_Code.md` và xuất file Word chuẩn định dạng tại `docs/STT-11_SRS_UngDungHocTiengAnh.docx`.
+- [x] Hoàn thiện demo (2026-12-09): service `scheduler` (compose + Fly supervisord) chạy `schedule:work`; `nosql:index-search` / `nosql:sync-graph` chạy mỗi 5 phút khi `NOSQL_SYNC_SCHEDULE=true`; lệnh `nosql:status` kiểm 4 CSDL; `NEO4J_PASSWORD` có mặc định `secretpass`; user bị ẩn danh được gỡ khỏi ZSET leaderboard (`LeaderboardService::forget`).
+- Phạm vi môi trường: **production (Fly.io) chỉ chạy MongoDB Atlas + Redis**; Elasticsearch và Neo4j chỉ có ở môi trường demo/dev nên trên production tìm kiếm tự fallback sang MongoDB và `/lessons/{id}/path` trả `source: unavailable`.
+- Giới hạn bảo mật (chỉ chấp nhận cho local/demo): Elasticsearch tắt security, MongoDB không auth, Neo4j dùng mật khẩu mặc định, các cổng mở ra mọi interface của host.
+

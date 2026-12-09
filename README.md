@@ -87,6 +87,15 @@ docker compose ps
 | Neo4j Browser | <http://localhost:7474> | Truy vấn Cypher (user `neo4j`) |
 
 Dữ liệu mẫu cho demo: `docker compose exec app php artisan db:seed --class=MongoSeeder`.
+
+**Demo 4 CSDL một lệnh:** `scripts/nosql/demo-e2e.sh` (khởi động 4 CSDL, migrate, seed, đồng bộ Neo4j/Elasticsearch, chạy truy vấn mẫu).
+Kiểm tra nhanh trạng thái: `docker compose exec app php artisan nosql:status` (4 dòng OK/DOWN, thoát mã 1 nếu có CSDL không phản hồi).
+
+Lưu ý khi demo:
+
+- **MongoDB bắt buộc là replica set** (app dùng transaction/`lockForUpdate`); `mongod` standalone sẽ làm hàng trăm test lỗi `Transaction numbers are only allowed on a replica set member`.
+- Cổng `27017` trên host phải trống. Nếu máy đang chạy `mongod` riêng, dừng nó hoặc đặt `FORWARD_MONGO_PORT=27018` trong `.env`.
+- Service `scheduler` trong compose chạy `schedule:work` và đồng bộ Elasticsearch + Neo4j từ MongoDB **mỗi 5 phút** (`NOSQL_SYNC_SCHEDULE=true`). Từ vựng/bài học admin vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 5 phút; cần ngay thì chạy `php artisan nosql:index-search && php artisan nosql:sync-graph`.
 Backup/restore/import/export: [docs/nosql/BACKUP_RESTORE.md](docs/nosql/BACKUP_RESTORE.md).
 
 ### 5. Làm việc hằng ngày

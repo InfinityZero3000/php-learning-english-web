@@ -66,6 +66,11 @@ return [
     'neo4j' => [
         'uri' => env('NEO4J_URI', 'bolt://neo4j:7687'),
         'username' => env('NEO4J_USERNAME', 'neo4j'),
-        'password' => env('NEO4J_PASSWORD'),
+        // Khớp mặc định của compose.yaml (${NEO4J_PASSWORD:-secretpass}); thiếu biến thì không im lặng lỗi auth.
+        'password' => env('NEO4J_PASSWORD', 'secretpass'),
+    ],
+    'nosql' => [
+        // Bật lịch đồng bộ Elasticsearch + Neo4j (compose bật; production không có hai store này nên mặc định tắt).
+        'sync_schedule' => (bool) env('NOSQL_SYNC_SCHEDULE', false),
     ],
 ];
