@@ -7,6 +7,7 @@ use App\Models\CourseCategory;
 use App\Models\Lesson;
 use App\Models\Level;
 use App\Models\Unit;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -107,8 +108,10 @@ class CourseImporter extends AbstractLexiLingoImporter
      * caller's DB::transaction so a failure anywhere here rolls back the
      * whole course (units and lessons included), not just the failing row.
      *
-     * TODO(#45): stage unit/lesson-level changes once nested dependency
-     * review is in scope — today only the top-level course is staged.
+     * Nested units/lessons are now validated and staged for review the same
+     * way the top-level course is (issue #46) — a stageOnly run leaves the
+     * whole tree unwritten and queued for admin apply; a direct run writes
+     * it immediately, same as before, just with real payload validation.
      */
     private function importCourseWithUnits(array $item, string $externalId, array $units, bool $dryRun): void
     {
@@ -133,22 +136,40 @@ class CourseImporter extends AbstractLexiLingoImporter
             'total_xp' => $item['total_xp'] ?? 0,
         ];
 
-        $course = null;
-        if (! $dryRun) {
-            $existing = Course::query()->where('source_system', 'lexilingo')
-                ->where('external_id', $externalId)->first();
-            if (! $this->stageOnly) {
-                $course = Course::syncFromSource('course', 'lexilingo', $externalId, $courseAttributes)[0];
-            }
-            $this->stageChange($externalId, $item, $existing, $courseAttributes);
-        }
-
-        // ponytail: nested unit/lesson writes need the parent course row. A staged
-        // run has none, so the whole subtree waits for apply. Nested staged review
-        // (TODO #45) is what unlocks per-unit/per-lesson approval.
-        if ($course === null) {
+        if ($dryRun) {
             return;
         }
+
+        $existingCourse = Course::query()->where('source_system', 'lexilingo')
+            ->where('external_id', $externalId)->first();
+
+        $course = null;
+        if (! $this->stageOnly) {
+            $course = Course::syncFromSource('course', 'lexilingo', $externalId, $courseAttributes)[0];
+        }
+        $this->stageChange($externalId, $item, $existingCourse, $courseAttributes);
+
+        // Reconciliation runs whether or not the course itself was written
+        // directly: a stageOnly course still has $existingCourse to
+        // reconcile against when this is an update, and either way the
+        // reviewer needs to see the whole tree, not just the course row.
+        $this->reconcileUnits($item, $externalId, $units, $course ?? $existingCourse);
+    }
+
+    /**
+     * Validate, stage and (unless stageOnly) write the unit tier of one
+     * course. A unit that fails schema validation or repeats an external id
+     * already seen in this course's payload is skipped entirely — archived
+     * as a failure, never staged — so a malformed payload can never create
+     * an orphan unit or silently reparent an existing one to the wrong
+     * course. Local units the upstream payload no longer lists are staged
+     * as an 'archive' proposal instead of being touched.
+     */
+    private function reconcileUnits(array $item, string $courseExternalId, array $units, ?Course $course): void
+    {
+        $seenUnitExternalIds = [];
+        $seenLessonExternalIds = [];
+        $incomingUnitExternalIds = [];
 
         foreach ($units as $unit) {
             if (! is_array($unit)) {
@@ -156,60 +177,219 @@ class CourseImporter extends AbstractLexiLingoImporter
             }
 
             $unitErrors = $this->validator->validate('Unit', $unit);
+            $unitExternalId = isset($unit['id']) ? (string) $unit['id'] : null;
+
+            if ($unitErrors === [] && $unitExternalId !== null && isset($seenUnitExternalIds[$unitExternalId])) {
+                $unitErrors[] = 'Duplicate unit id within this course payload.';
+            }
+
+            $existingUnit = $unitExternalId !== null
+                ? Unit::query()->where('source_system', 'lexilingo')->where('external_id', $unitExternalId)->first()
+                : null;
+            if ($unitErrors === [] && $existingUnit && $this->belongsToOtherCourse($existingUnit, $courseExternalId)) {
+                $unitErrors[] = 'This unit already belongs to a different course.';
+            }
 
             if ($unitErrors !== []) {
                 $this->logWarning('Skipped invalid unit payload', [
-                    'external_id' => $unit['id'] ?? null,
-                    'course_external_id' => $externalId,
+                    'external_id' => $unitExternalId,
+                    'course_external_id' => $courseExternalId,
                     'errors' => $unitErrors,
                 ]);
-
-                if (! $dryRun) {
-                    $this->archiveFailure($unit['id'] ?? null, $unit, $unitErrors, ImportErrorCode::PayloadInvalid);
-                }
+                $this->archiveFailure($unitExternalId, $unit, $unitErrors, ImportErrorCode::PayloadInvalid);
 
                 continue;
             }
 
-            if ($dryRun) {
-                continue;
-            }
+            $seenUnitExternalIds[$unitExternalId] = true;
+            $incomingUnitExternalIds[] = $unitExternalId;
 
-            $unitModel = Unit::syncFromSource('unit', 'lexilingo', (string) $unit['id'], [
-                'course_id' => $course->id,
-                'course_external_id' => $externalId,
+            $unitAttributes = [
+                'course_external_id' => $courseExternalId,
                 'title' => $unit['title'],
                 'description' => $unit['description'] ?? null,
                 'sort_order' => $unit['order_index'],
                 'icon_url' => $unit['icon_url'] ?? null,
                 'background_color' => $unit['background_color'] ?? null,
-            ])[0];
+            ];
 
-            foreach ($unit['lessons'] as $lesson) {
-                $lessonExternalId = (string) $lesson['id'];
-                $lessonSlug = Str::slug($lesson['title']).'-'.substr(md5($lessonExternalId), 0, 8);
-
-                $existingSnapshot = Lesson::query()
-                    ->where('source_system', 'lexilingo')
-                    ->where('external_id', $lessonExternalId)
-                    ->value('source_snapshot');
-                $contentAttributes = array_intersect_key(
-                    is_array($existingSnapshot) ? $existingSnapshot : json_decode($existingSnapshot ?: '[]', true, flags: JSON_THROW_ON_ERROR),
-                    array_flip(['content', 'estimated_minutes', 'pass_threshold', 'exercises']),
-                );
-
-                Lesson::syncFromSource('lesson', 'lexilingo', $lessonExternalId, [
+            $unitModel = null;
+            if ($course !== null && ! $this->stageOnly) {
+                $unitModel = Unit::syncFromSource('unit', 'lexilingo', $unitExternalId, [
+                    ...$unitAttributes,
                     'course_id' => $course->id,
-                    'unit_id' => $unitModel->id,
-                    'unit_external_id' => (string) $unit['id'],
-                    'title' => $lesson['title'],
-                    'slug' => $lessonSlug,
-                    'sort_order' => $lesson['order_index'],
-                    'lesson_type' => $lesson['lesson_type'],
-                    'xp_reward' => $lesson['xp_reward'],
-                    ...$contentAttributes,
+                ])[0];
+            }
+            $this->stageChange($unitExternalId, $unit + ['course_external_id' => $courseExternalId], $existingUnit, $unitAttributes, nodeType: 'unit');
+
+            $this->reconcileLessons(
+                is_array($unit['lessons'] ?? null) ? $unit['lessons'] : [],
+                $unitExternalId,
+                $courseExternalId,
+                $unitModel ?? $existingUnit,
+                $course,
+                $seenLessonExternalIds,
+            );
+        }
+
+        if ($course === null) {
+            // Brand new course (nothing local yet, or staged and not yet
+            // applied): there is no local unit tree to reconcile removal
+            // against.
+            return;
+        }
+
+        foreach (Unit::query()->where('course_id', $course->id)->get() as $localUnit) {
+            if (in_array($localUnit->external_id, $incomingUnitExternalIds, true)) {
+                continue;
+            }
+            $this->proposeArchive($localUnit, 'unit', $courseExternalId);
+        }
+    }
+
+    /**
+     * Validate, stage and (unless stageOnly) write the lesson tier of one
+     * unit. Mirrors reconcileUnits()'s guards: an invalid or duplicate
+     * lesson payload is skipped and never staged, and a lesson that already
+     * belongs to a different course upstream (the cross-course relation
+     * this issue guards against) is rejected rather than silently
+     * reparented.
+     *
+     * @param  array<string, true>  $seenLessonExternalIds  shared across every unit in this
+     *                                                      course — a lesson id is unique per course, not per unit.
+     */
+    private function reconcileLessons(
+        array $lessons,
+        string $unitExternalId,
+        string $courseExternalId,
+        ?Unit $unit,
+        ?Course $course,
+        array &$seenLessonExternalIds,
+    ): void {
+        $incomingLessonExternalIds = [];
+
+        foreach ($lessons as $lesson) {
+            if (! is_array($lesson)) {
+                continue;
+            }
+
+            $lessonErrors = $this->validator->validate('LessonOutline', $lesson);
+            $lessonExternalId = isset($lesson['id']) ? (string) $lesson['id'] : null;
+
+            if ($lessonErrors === [] && $lessonExternalId !== null && isset($seenLessonExternalIds[$lessonExternalId])) {
+                $lessonErrors[] = 'Duplicate lesson id within this course payload.';
+            }
+
+            $existingLesson = $lessonExternalId !== null
+                ? Lesson::query()->where('source_system', 'lexilingo')->where('external_id', $lessonExternalId)->first()
+                : null;
+            if ($lessonErrors === [] && $existingLesson && $this->belongsToOtherCourse($existingLesson, $courseExternalId)) {
+                $lessonErrors[] = 'This lesson already belongs to a different course.';
+            }
+
+            if ($lessonErrors !== []) {
+                $this->logWarning('Skipped invalid lesson payload', [
+                    'external_id' => $lessonExternalId,
+                    'unit_external_id' => $unitExternalId,
+                    'course_external_id' => $courseExternalId,
+                    'errors' => $lessonErrors,
+                ]);
+                $this->archiveFailure($lessonExternalId, $lesson, $lessonErrors, ImportErrorCode::PayloadInvalid);
+
+                continue;
+            }
+
+            $seenLessonExternalIds[$lessonExternalId] = true;
+            $incomingLessonExternalIds[] = $lessonExternalId;
+
+            // Lesson *content* (LessonContentImporter) is a separate, still
+            // direct-write sync — carry forward whatever it already wrote so
+            // this structural sync never wipes it out from under it, and so
+            // the fingerprint here matches exactly what gets persisted.
+            $existingSnapshot = $existingLesson?->source_snapshot;
+            $contentAttributes = array_intersect_key(
+                is_array($existingSnapshot) ? $existingSnapshot : [],
+                array_flip(['content', 'estimated_minutes', 'pass_threshold', 'exercises']),
+            );
+            $lessonAttributes = [
+                'unit_external_id' => $unitExternalId,
+                'title' => $lesson['title'],
+                'slug' => Str::slug($lesson['title']).'-'.substr(md5($lessonExternalId), 0, 8),
+                'sort_order' => $lesson['order_index'],
+                'lesson_type' => $lesson['lesson_type'],
+                'xp_reward' => $lesson['xp_reward'],
+                ...$contentAttributes,
+            ];
+
+            if ($unit !== null && $course !== null && ! $this->stageOnly) {
+                Lesson::syncFromSource('lesson', 'lexilingo', $lessonExternalId, [
+                    ...$lessonAttributes,
+                    'course_id' => $course->id,
+                    'unit_id' => $unit->id,
                 ]);
             }
+            $this->stageChange(
+                $lessonExternalId,
+                $lesson + ['unit_external_id' => $unitExternalId, 'course_external_id' => $courseExternalId],
+                $existingLesson,
+                $lessonAttributes,
+                nodeType: 'lesson',
+            );
         }
+
+        if ($unit === null) {
+            return;
+        }
+
+        foreach (Lesson::query()->where('unit_id', $unit->id)->get() as $localLesson) {
+            if (in_array($localLesson->external_id, $incomingLessonExternalIds, true)) {
+                continue;
+            }
+            $this->proposeArchive($localLesson, 'lesson', $courseExternalId, $unitExternalId);
+        }
+    }
+
+    /**
+     * Compared by external id, not row id: when the course itself is only
+     * staged (not yet written) there is no local course row to compare to.
+     */
+    private function belongsToOtherCourse(Model $node, string $courseExternalId): bool
+    {
+        return Course::query()->whereKey($node->course_id)->value('external_id') !== $courseExternalId;
+    }
+
+    /**
+     * Stage a local unit/lesson the upstream payload no longer lists as an
+     * 'archive' proposal — never a write. Apply (ContentOperationsController)
+     * is the only place that can turn this into an actual status flip, and
+     * only after re-checking ownership and learner-data guards itself.
+     *
+     * A locally-owned row (local_override_at) or one already archived is
+     * left alone entirely: it is not this sync's to touch, and re-proposing
+     * an already-archived row on every run would make "no upstream change"
+     * stop being a no-op.
+     *
+     * $courseExternalId (and $unitExternalId, for a lesson) are carried in
+     * the incoming snapshot purely so apply() can group this proposal into
+     * the right course aggregate — there is no incoming payload for a
+     * removal, so this is the only place that linkage can come from.
+     */
+    private function proposeArchive(Model $local, string $nodeType, string $courseExternalId, ?string $unitExternalId = null): void
+    {
+        // Only LexiLingo-owned rows are this sync's to reason about: a unit or
+        // lesson an admin authored locally has no upstream counterpart to be "removed" from.
+        if ($local->source_system !== 'lexilingo' || $local->local_override_at !== null || $local->status === 'archived') {
+            return;
+        }
+
+        $linkage = $unitExternalId === null
+            ? ['course_external_id' => $courseExternalId]
+            : ['course_external_id' => $courseExternalId, 'unit_external_id' => $unitExternalId];
+
+        // Always 'staged', regardless of this importer's stageOnly flag:
+        // removing something a teacher or learner may depend on must always
+        // wait for an explicit admin apply, never ride along with a direct
+        // create/update write.
+        $this->stageItem($local->external_id, $linkage, $local, 'archive', status: 'staged', entity: $nodeType);
     }
 }

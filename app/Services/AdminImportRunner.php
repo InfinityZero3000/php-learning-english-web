@@ -35,7 +35,10 @@ class AdminImportRunner
             default => throw new RuntimeException('Unsupported import entity.'),
         };
         $importer->forRun($run->id);
-        $importer->stageOnly($run->entity === 'categories');
+        // Issue #46: courses now carry a nested Course->Unit->Lesson tree
+        // through the same staged/approval gate categories already use —
+        // see ContentOperationsController::apply() for the nested-tree side.
+        $importer->stageOnly(in_array($run->entity, ['categories', 'courses'], true));
         $result = $importer->import(
             limit: $run->requested_limit,
             reset: $run->reset,

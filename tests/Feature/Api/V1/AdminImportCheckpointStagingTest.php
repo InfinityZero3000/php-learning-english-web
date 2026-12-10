@@ -45,6 +45,12 @@ class AdminImportCheckpointStagingTest extends TestCase
                 'language' => 'en', 'level' => 'beginner', 'tags' => [], 'thumbnail_url' => null,
                 'total_lessons' => 0, 'total_xp' => 0, 'estimated_duration' => 30,
             ]]),
+            'http://localhost/api/v1/integrations/vocabulary/items*' => Http::response(['data' => [[
+                'id' => 'vocab-1', 'course_id' => null, 'lesson_id' => null, 'word' => 'hello',
+                'definition' => 'a greeting', 'translation' => ['vi' => 'xin chào'], 'pronunciation' => null,
+                'audio_url' => null, 'part_of_speech' => 'interjection', 'difficulty_level' => 'easy',
+                'tags' => [], 'usage_frequency' => 10,
+            ]]]),
         ]);
         $this->actingAs($this->user('admin'));
 
@@ -52,15 +58,20 @@ class AdminImportCheckpointStagingTest extends TestCase
             ->postJson('/api/v1/admin/imports', ['entity' => 'categories', 'limit' => 50])->assertStatus(202);
         $this->withHeader('X-Request-ID', (string) Str::uuid())
             ->postJson('/api/v1/admin/imports', ['entity' => 'courses', 'limit' => 50])->assertStatus(202);
+        $this->withHeader('X-Request-ID', (string) Str::uuid())
+            ->postJson('/api/v1/admin/imports', ['entity' => 'vocabulary', 'limit' => 50])->assertStatus(202);
 
-        // Staged: the row is only queued for review, so the fetch window must not move on.
+        // Staged (categories, and since #46 courses): the row is only queued for review,
+        // so the fetch window must not move on.
         $this->assertDatabaseHas('staged_items', ['external_id' => 'cat-1', 'status' => 'staged']);
         $this->assertDatabaseMissing('course_categories', ['external_id' => 'cat-1']);
         $this->assertSame(0, $this->cursor('categories'), 'A staged fetch must leave the checkpoint alone.');
+        $this->assertDatabaseMissing('courses', ['external_id' => 'course-1']);
+        $this->assertSame(0, $this->cursor('courses'), 'A staged course fetch must leave the checkpoint alone.');
 
         // Direct write: the catalog really did move on, so the checkpoint may too.
-        $this->assertDatabaseHas('courses', ['external_id' => 'course-1']);
-        $this->assertSame(1, $this->cursor('courses'));
+        $this->assertDatabaseHas('vocabularies', ['external_id' => 'vocab-1']);
+        $this->assertSame(1, $this->cursor('vocabulary'));
     }
 
     public function test_applying_a_staged_run_advances_the_checkpoint_past_it(): void

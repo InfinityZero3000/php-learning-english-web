@@ -13,8 +13,8 @@ use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
- * Issue #45's stageOnly() split is scoped to 'categories' only. These tests
- * guard that courses/vocabulary/lessons keep writing directly through the
+ * Issue #45's stageOnly() split is scoped to 'categories' (and, since #46,
+ * 'courses'). These tests guard that vocabulary/lessons keep writing directly through the
  * real HTTP import endpoint, exactly as they did before this issue — and that
  * the two write models stay distinguishable once both record staged items:
  * 'staged' is a pending approval, 'applied' is history for an already-live row.
@@ -23,7 +23,7 @@ class AdminImportStageOnlyRegressionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_courses_run_still_writes_immediately_via_http(): void
+    public function test_courses_run_stages_the_tree_for_review_via_http(): void
     {
         $this->seed();
         config()->set('features.lexilingo_import', true);
@@ -46,7 +46,9 @@ class AdminImportStageOnlyRegressionTest extends TestCase
             ->assertStatus(202);
 
         $this->assertDatabaseHas('admin_import_runs', ['id' => $response->json('data.id'), 'status' => 'review-ready']);
-        $this->assertDatabaseHas('courses', ['external_id' => 'course-1', 'title' => 'English Basics']);
+        // Issue #46: courses now go through the same approval gate as categories.
+        $this->assertDatabaseMissing('courses', ['external_id' => 'course-1']);
+        $this->assertDatabaseHas('staged_items', ['external_id' => 'course-1', 'entity' => 'courses', 'status' => 'staged']);
     }
 
     public function test_vocabulary_run_still_writes_immediately_via_http(): void
@@ -128,12 +130,12 @@ class AdminImportStageOnlyRegressionTest extends TestCase
                 'id' => 'cat-1', 'name' => 'Everyday', 'slug' => 'everyday',
                 'description' => null, 'icon' => null, 'color' => null, 'course_count' => 0,
             ]]]),
-            'http://localhost/api/v1/integrations/courses/course-1' => Http::response(['data' => ['id' => 'course-1', 'units' => []]]),
-            'http://localhost/api/v1/integrations/courses*' => Http::response([[
-                'id' => 'course-1', 'title' => 'English Basics', 'description' => null,
-                'language' => 'en', 'level' => 'beginner', 'tags' => [], 'thumbnail_url' => null,
-                'total_lessons' => 0, 'total_xp' => 0, 'estimated_duration' => 30,
-            ]]),
+            'http://localhost/api/v1/integrations/vocabulary/items*' => Http::response(['data' => [[
+                'id' => 'vocab-1', 'course_id' => null, 'lesson_id' => null, 'word' => 'hello',
+                'definition' => 'a greeting', 'translation' => ['vi' => 'xin chào'], 'pronunciation' => null,
+                'audio_url' => null, 'part_of_speech' => 'interjection', 'difficulty_level' => 'easy',
+                'tags' => [], 'usage_frequency' => 10,
+            ]]]),
         ]);
         $admin = $this->user('admin');
         $this->actingAs($admin);
@@ -141,14 +143,14 @@ class AdminImportStageOnlyRegressionTest extends TestCase
         $this->withHeader('X-Request-ID', (string) Str::uuid())
             ->postJson('/api/v1/admin/imports', ['entity' => 'categories', 'limit' => 50])->assertStatus(202);
         $this->withHeader('X-Request-ID', (string) Str::uuid())
-            ->postJson('/api/v1/admin/imports', ['entity' => 'courses', 'limit' => 50])->assertStatus(202);
+            ->postJson('/api/v1/admin/imports', ['entity' => 'vocabulary', 'limit' => 50])->assertStatus(202);
 
         // Staged: awaiting approval, nothing written.
         $this->assertDatabaseHas('staged_items', ['external_id' => 'cat-1', 'status' => 'staged']);
         $this->assertDatabaseMissing('course_categories', ['external_id' => 'cat-1']);
         // Direct: already live, recorded only as history.
-        $this->assertDatabaseHas('staged_items', ['external_id' => 'course-1', 'status' => 'applied']);
-        $this->assertDatabaseHas('courses', ['external_id' => 'course-1', 'title' => 'English Basics']);
+        $this->assertDatabaseHas('staged_items', ['external_id' => 'vocab-1', 'status' => 'applied']);
+        $this->assertDatabaseHas('vocabularies', ['external_id' => 'vocab-1', 'word' => 'hello']);
     }
 
     /**

@@ -24,14 +24,22 @@ abstract class AbstractLexiLingoImporter
      * snapshot for the admin review diff. Deliberately separate from (and
      * wider than) archiveFailure()'s allowlist, but still a strict
      * intersection — anything not named here can never leak into a
-     * snapshot regardless of what the provider sends. Nested
-     * units/lessons arrays and raw lesson HTML content are intentionally
-     * excluded (Course->Unit->Lesson staged review is out of scope here).
+     * snapshot regardless of what the provider sends.
+     *
+     * `category_id`/`total_xp` (Course), `order_index`/`icon_url`/
+     * `background_color` (Unit), `lesson_type`/`xp_reward` (Lesson) and
+     * `course_external_id`/`unit_external_id` (nested parent linkage, see
+     * CourseImporter) exist to support Course->Unit->Lesson staged review
+     * (issue #46). Raw lesson HTML content is still excluded — lesson
+     * *content* sync (LessonContentImporter) stays a separate, still-direct
+     * write path; only the tree's structure is staged here.
      */
     private const STAGED_SNAPSHOT_FIELDS = [
         'id', 'external_id', 'slug', 'name', 'title', 'word', 'description', 'definition',
         'translation', 'pronunciation', 'language', 'level', 'part_of_speech',
         'difficulty_level', 'tags', 'color', 'icon', 'status', 'thumbnail_url', 'estimated_duration',
+        'category_id', 'total_xp', 'order_index', 'icon_url', 'background_color',
+        'lesson_type', 'xp_reward', 'course_external_id', 'unit_external_id',
     ];
 
     protected ?int $runId = null;
@@ -186,15 +194,22 @@ abstract class AbstractLexiLingoImporter
      * @param  array  $attributes  the normalized attributes syncFromSource persists,
      *                             not the raw provider payload — the fingerprint has
      *                             to be computed over the same canonical shape.
+     * @param  ?string  $nodeType  overrides both the StagedItem's `entity` and the
+     *                             CatalogFingerprint entity key. Used by CourseImporter
+     *                             for nested Unit/Lesson rows ('unit'/'lesson'), which
+     *                             must be distinguishable in the review UI from this
+     *                             importer's own top-level entity() ('courses'). Flat
+     *                             importers (categories, vocabulary) leave this null and
+     *                             keep their existing single-entity behaviour untouched.
      */
-    protected function stageChange(?string $externalId, array $incoming, ?Model $existing, array $attributes): void
+    protected function stageChange(?string $externalId, array $incoming, ?Model $existing, array $attributes, ?string $nodeType = null): void
     {
         $this->stageItem($externalId, $incoming, $existing, match (true) {
             $existing === null => 'new',
             (bool) $existing->local_override_at => 'conflict',
-            $existing->source_fingerprint === CatalogFingerprint::make($this->fingerprintEntity(), $attributes) => 'unchanged',
+            $existing->source_fingerprint === CatalogFingerprint::make($nodeType ?? $this->fingerprintEntity(), $attributes) => 'unchanged',
             default => 'update',
-        }, status: $this->stageOnly ? 'staged' : 'applied');
+        }, status: $this->stageOnly ? 'staged' : 'applied', entity: $nodeType);
     }
 
     /** Singular entity key used by CatalogFingerprint. */
@@ -214,8 +229,10 @@ abstract class AbstractLexiLingoImporter
      * context (forRun() never called), so CLI/dry-run/test usage is
      * unaffected. Callers pass 'invalid' directly; the reviewable
      * classifications come from stageChange().
+     *
+     * @param  ?string  $entity  overrides this importer's own entity() — see stageChange().
      */
-    protected function stageItem(?string $externalId, array $incoming, ?Model $existing, string $classification, array $errors = [], string $status = 'staged'): void
+    protected function stageItem(?string $externalId, array $incoming, ?Model $existing, string $classification, array $errors = [], string $status = 'staged', ?string $entity = null): void
     {
         if ($this->runId === null) {
             return;
@@ -229,7 +246,7 @@ abstract class AbstractLexiLingoImporter
 
         StagedItem::create([
             'admin_import_run_id' => $this->runId,
-            'entity' => $this->entity(),
+            'entity' => $entity ?? $this->entity(),
             'external_id' => $externalId,
             'classification' => $classification,
             'incoming_snapshot' => array_intersect_key($incoming, $allowlist),

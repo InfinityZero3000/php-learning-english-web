@@ -142,12 +142,12 @@ class AdminImportApplyApiTest extends TestCase
         $this->assertDatabaseCount('course_categories', 1);
     }
 
-    public function test_apply_is_not_supported_for_other_entities_yet(): void
+    public function test_apply_is_not_supported_for_vocabulary_yet(): void
     {
         $this->seed();
         config()->set('features.lexilingo_import', true);
         config()->set('features.lexilingo_import_apply', true);
-        $run = $this->makeRun($this->user('admin'), 'courses');
+        $run = $this->makeRun($this->user('admin'), 'vocabulary');
 
         $this->actingAs($this->user('super_admin'))->withHeader('X-Request-ID', (string) Str::uuid())
             ->postJson("/api/v1/admin/imports/runs/{$run->id}/apply", [])
@@ -173,7 +173,7 @@ class AdminImportApplyApiTest extends TestCase
         // assertEquals, not assertSame: MySQL's JSON column type does not
         // guarantee preserving key insertion order on round-trip, and
         // assertSame's array comparison is order-sensitive.
-        $this->assertEquals(['applied' => 1, 'stale' => 0, 'failed' => 0], $audit->after_state);
+        $this->assertEquals(['applied' => 1, 'stale' => 0, 'failed' => 0, 'archived' => 0, 'skipped' => 0], $audit->after_state);
         $this->assertEquals(['run_id' => $run->id, 'requested_item_ids' => [$item->id]], $audit->context);
     }
 

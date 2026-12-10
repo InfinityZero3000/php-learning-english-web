@@ -13,6 +13,7 @@ use App\Models\LexiLingoImportFailure;
 use App\Models\OperationsAudit;
 use App\Models\StagedItem;
 use App\Models\SupervisionAlert;
+use App\Services\Import\CourseTreeApplier;
 use App\Support\ApiResponse;
 use App\Support\LexiLingoClient;
 use App\Support\RecentGoogleAdmin;
@@ -20,6 +21,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -97,7 +99,7 @@ class ContentOperationsController extends Controller
         $this->content($request);
 
         $data = $request->validate([
-            'classification' => ['nullable', 'in:new,update,invalid,conflict,unchanged'],
+            'classification' => ['nullable', 'in:new,update,invalid,conflict,unchanged,archive'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $perPage = (int) ($data['per_page'] ?? 25);
@@ -117,22 +119,27 @@ class ContentOperationsController extends Controller
     }
 
     /**
-     * Apply selected staged categories: super-admin only, requires a
-     * recent Google step-up, checks each item's target row hasn't changed
-     * since it was staged, and is idempotent by state (only 'staged' items
-     * are ever written; replaying the same call is a no-op for anything
-     * already resolved). Only 'categories' is supported today — see
-     * TODO(#45 follow-up) on CourseImporter/LessonContentImporter for why
-     * courses/vocabulary/lessons aren't wired here yet.
+     * Apply selected staged categories or courses: super-admin only,
+     * requires a recent Google step-up, checks each item's target row
+     * hasn't changed since it was staged, and is idempotent by state (only
+     * 'staged' items are ever written; replaying the same call is a no-op
+     * for anything already resolved).
+     *
+     * Categories keep their original flat, single-item-per-transaction path
+     * below. Courses (issue #46) go through CourseTreeApplier instead: a
+     * staged 'courses' run holds a nested Course/Unit/Lesson tree, where
+     * parents must land before children and a rollback must be scoped to
+     * one course aggregate, not the whole batch — see that class for why a
+     * single flat loop can't do this safely.
      */
-    public function apply(Request $request, AdminImportRun $adminImportRun, RecentGoogleAdmin $recentGoogle): JsonResponse
+    public function apply(Request $request, AdminImportRun $adminImportRun, RecentGoogleAdmin $recentGoogle, CourseTreeApplier $courseTreeApplier): JsonResponse
     {
         // Capability first: a role that may not apply gets 403, never a 428 that
         // would confirm it is otherwise authorized and merely needs to re-auth.
         abort_unless($request->user()->can('apply-content-import'), 403);
         abort_unless(config('features.lexilingo_import_apply'), 503, 'LexiLingo import apply is disabled.');
         $recentGoogle->require($request);
-        abort_unless($adminImportRun->entity === 'categories', 422, 'Apply is only available for categories right now.');
+        abort_unless(in_array($adminImportRun->entity, ['categories', 'courses'], true), 422, 'Apply is only available for categories and courses right now.');
 
         $data = $request->validate([
             'item_ids' => ['sometimes', 'array'],
@@ -142,16 +149,69 @@ class ContentOperationsController extends Controller
 
         $itemsQuery = $adminImportRun->stagedItems()
             ->where('status', 'staged')
-            ->whereIn('classification', ['new', 'update']);
+            ->whereIn('classification', ['new', 'update', 'archive']);
         if (! empty($data['item_ids'])) {
             $itemsQuery->whereIn('id', $data['item_ids']);
         }
+        $items = $itemsQuery->get();
 
+        $result = $adminImportRun->entity === 'courses'
+            ? $courseTreeApplier->apply($items)
+            : $this->applyCategoryItems($items);
+        $applied = $result['applied'];
+        $stale = $result['stale'];
+        $failed = $result['failed'];
+        $archived = $result['archived'] ?? [];
+        $skipped = $result['skipped'] ?? [];
+
+        OperationsAudit::create([
+            'actor_id' => $request->user()->id,
+            'action' => 'content_import.applied',
+            'target_type' => 'admin_import_run',
+            'target_id' => (string) $adminImportRun->id,
+            'request_id' => $request->header('X-Request-ID'),
+            'context' => ['run_id' => $adminImportRun->id, 'requested_item_ids' => $data['item_ids'] ?? null],
+            'after_state' => [
+                'applied' => count($applied), 'stale' => count($stale), 'failed' => count($failed),
+                'archived' => count($archived), 'skipped' => count($skipped),
+            ],
+            'occurred_at' => now('UTC'),
+        ]);
+
+        if (count($applied) + count($stale) + count($failed) + count($archived) + count($skipped) > 0) {
+            $adminImportRun->update(['status' => 'approved']);
+        }
+
+        // The fetch window may only move past this page once nothing in it is
+        // still awaiting approval. ponytail: a stale item resolves the run
+        // without landing its row, so a reset is how you re-fetch it.
+        $stillPending = $adminImportRun->stagedItems()->where('status', 'staged')->exists();
+        if ($applied !== [] && ! $stillPending) {
+            $checkpoint = LexiLingoImportCheckpoint::query()->lockForUpdate()
+                ->firstOrNew(['entity' => $adminImportRun->entity]);
+            $checkpoint->cursor = $adminImportRun->reset
+                ? (int) $adminImportRun->result_cursor
+                : max((int) $checkpoint->cursor, (int) $adminImportRun->result_cursor);
+            $checkpoint->last_synced_at = now();
+            $checkpoint->save();
+        }
+
+        return ApiResponse::success([
+            'applied' => $applied, 'stale' => $stale, 'failed' => $failed,
+            'archived' => $archived, 'skipped' => $skipped,
+        ]);
+    }
+
+    /**
+     * @return array{applied: list<int>, stale: list<int>, failed: list<int>}
+     */
+    private function applyCategoryItems(Collection $items): array
+    {
         $applied = [];
         $stale = [];
         $failed = [];
 
-        foreach ($itemsQuery->get() as $item) {
+        foreach ($items as $item) {
             try {
                 DB::transaction(function () use ($item, &$applied, &$stale): void {
                     $locked = StagedItem::query()->whereKey($item->id)->lockForUpdate()->first();
@@ -206,36 +266,7 @@ class ContentOperationsController extends Controller
             }
         }
 
-        OperationsAudit::create([
-            'actor_id' => $request->user()->id,
-            'action' => 'content_import.applied',
-            'target_type' => 'admin_import_run',
-            'target_id' => (string) $adminImportRun->id,
-            'request_id' => $request->header('X-Request-ID'),
-            'context' => ['run_id' => $adminImportRun->id, 'requested_item_ids' => $data['item_ids'] ?? null],
-            'after_state' => ['applied' => count($applied), 'stale' => count($stale), 'failed' => count($failed)],
-            'occurred_at' => now('UTC'),
-        ]);
-
-        if (count($applied) + count($stale) + count($failed) > 0) {
-            $adminImportRun->update(['status' => 'approved']);
-        }
-
-        // The fetch window may only move past this page once nothing in it is
-        // still awaiting approval. ponytail: a stale item resolves the run
-        // without landing its row, so a reset is how you re-fetch it.
-        $stillPending = $adminImportRun->stagedItems()->where('status', 'staged')->exists();
-        if ($applied !== [] && ! $stillPending) {
-            $checkpoint = LexiLingoImportCheckpoint::query()->lockForUpdate()
-                ->firstOrNew(['entity' => $adminImportRun->entity]);
-            $checkpoint->cursor = $adminImportRun->reset
-                ? (int) $adminImportRun->result_cursor
-                : max((int) $checkpoint->cursor, (int) $adminImportRun->result_cursor);
-            $checkpoint->last_synced_at = now();
-            $checkpoint->save();
-        }
-
-        return ApiResponse::success(['applied' => $applied, 'stale' => $stale, 'failed' => $failed]);
+        return ['applied' => $applied, 'stale' => $stale, 'failed' => $failed];
     }
 
     public function start(Request $request): JsonResponse
