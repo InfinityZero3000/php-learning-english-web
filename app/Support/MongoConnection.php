@@ -4,6 +4,7 @@ namespace App\Support;
 
 use MongoDB\Driver\Exception\RuntimeException as DriverRuntimeException;
 use MongoDB\Laravel\Connection;
+use Throwable;
 
 /** Same connection, but DB::table() / validation rules (exists, unique) use the integer-id aware builder. */
 class MongoConnection extends Connection
@@ -27,8 +28,15 @@ class MongoConnection extends Connection
         for ($try = 1; ; $try++) {
             try {
                 return parent::transaction($callback, 1, $options);
-            } catch (DriverRuntimeException $e) {
-                if ($try >= $tries || ! $e->hasErrorLabel('TransientTransactionError')) {
+            } catch (Throwable $e) {
+                // The library only resets its own bookkeeping when it exhausts retries, so an exception thrown
+                // with attempts=1 leaves transactions=1 and a dangling pending record in Laravel's manager. Every
+                // later transaction on this connection would then run as "nested" without a real session, and its
+                // afterCommit callbacks (e.g. the Redis leaderboard observer) would never fire.
+                $this->transactions = 0;
+                $this->transactionsManager?->rollback($this->getName(), 0);
+
+                if (! $e instanceof DriverRuntimeException || $try >= $tries || ! $e->hasErrorLabel('TransientTransactionError')) {
                     throw $e;
                 }
                 usleep(random_int(5_000, 20_000) * $try);

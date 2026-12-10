@@ -1,5 +1,5 @@
 // Truy vấn MongoDB cho ứng dụng học tiếng Anh — chạy bằng mongosh hoặc mongo-express/Compass.
-//   mongosh "mongodb://localhost:27017/english_learning" --file docs/nosql/queries.mongodb.js
+//   mongosh "mongodb://localhost:27017/english_learning" --file scripts/nosql/queries/queries.mongodb.js
 // Dữ liệu mẫu: php artisan db:seed --class=MongoSeeder
 // Collections: learning_events, learning_assistance_results, operations_audits, media_listening_sessions, audit_logs
 

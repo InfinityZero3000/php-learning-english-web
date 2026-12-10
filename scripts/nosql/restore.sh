@@ -20,4 +20,4 @@ $DC exec -T mongo mongorestore --archive --gzip --drop \
 $DC exec -T mongo mongosh --quiet "$TARGET_DB" --eval \
   'db.getCollectionNames().forEach(c => print(c.padEnd(30), db[c].countDocuments()))'
 echo "Restore xong vào database: $TARGET_DB"
-# Redis: dừng redis, chép redis-dump.rdb vào /data/dump.rdb rồi start lại (xem docs/nosql/BACKUP_RESTORE.md)
+# Redis: dừng redis, chép redis-dump.rdb vào /data/dump.rdb rồi start lại (xem scripts/nosql/BACKUP_RESTORE.md)

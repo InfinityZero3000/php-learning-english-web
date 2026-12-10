@@ -92,6 +92,27 @@ class LeaderboardTest extends TestCase
         $observer->created(new LearningEvent(['user_id' => 5, 'event_type' => 'hint', 'is_correct' => true]));
     }
 
+    public function test_rolled_back_event_never_reaches_redis_but_committed_one_does(): void
+    {
+        $this->mock(LeaderboardService::class, function (MockInterface $m): void {
+            // Only the committed event may score: the rolled-back one must leave Redis untouched.
+            $m->shouldReceive('increment')->once()->with(5);
+            $m->shouldReceive('trackActive')->once()->with(5);
+        });
+        $event = ['user_id' => 5, 'event_type' => 'answer', 'is_correct' => true];
+        $mongo = \DB::connection('mongodb');
+
+        try {
+            $mongo->transaction(function () use ($event): void {
+                LearningEvent::create($event);
+                throw new RuntimeException('force rollback');
+            });
+        } catch (RuntimeException) {
+            // expected
+        }
+        $mongo->transaction(fn () => LearningEvent::create($event));
+    }
+
     public function test_observer_is_registered_on_learning_event(): void
     {
         $this->assertTrue(LearningEvent::getEventDispatcher()->hasListeners('eloquent.created: '.LearningEvent::class));

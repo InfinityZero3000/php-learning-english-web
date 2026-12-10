@@ -122,6 +122,7 @@ class MongoSeeder extends Seeder
 
         // Đồng bộ bảng xếp hạng tuần (ZSET) và người dùng hoạt động (HyperLogLog) sang Redis.
         $leaderboard = app(LeaderboardService::class);
+        $leaderboard->resetWeek();
         foreach ($weeklyScores as $userId => $score) {
             $leaderboard->trackActive((int) $userId);
             $steps = min(25, max(1, intdiv((int) $score, 15)));

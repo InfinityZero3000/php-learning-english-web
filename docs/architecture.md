@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống
 
-Cập nhật: 26/11/2026 (bỏ MySQL, chuyển sang MongoDB — xem `docs/nosql/SCHEMA.md`).
+Cập nhật: 26/11/2026 (bỏ MySQL, chuyển sang MongoDB — thiết kế CSDL ở tài liệu đồ án cục bộ `docs/nosql/`).
 
 ```text
 Learner Next.js ─┐

@@ -44,6 +44,30 @@ class MongoIntegrityTest extends TestCase
         $this->assertArrayNotHasKey('_lock', (array) $mongo->getCollection('users')->findOne(['_id' => $user->id]));
     }
 
+    public function test_a_failed_transaction_does_not_poison_the_connection(): void
+    {
+        $mongo = DB::connection('mongodb');
+        $afterCommit = [];
+
+        try {
+            $mongo->transaction(function () use ($mongo): void {
+                $mongo->afterCommit(fn () => throw new \LogicException('rolled-back callback must never run'));
+                throw new \RuntimeException('boom');
+            });
+        } catch (\RuntimeException) {
+            // expected
+        }
+        $this->assertSame(0, $mongo->transactionLevel(), 'a throw must leave no open transaction behind');
+
+        $mongo->transaction(function () use ($mongo, &$afterCommit): void {
+            $this->assertSame(1, $mongo->transactionLevel());
+            $mongo->afterCommit(function () use (&$afterCommit): void {
+                $afterCommit[] = 'committed';
+            });
+        });
+        $this->assertSame(['committed'], $afterCommit);
+    }
+
     public function test_deleting_a_quiz_removes_attempts_and_their_answers(): void
     {
         $lesson = Lesson::create(['title' => 'L', 'slug' => 'l', 'status' => 'published']);

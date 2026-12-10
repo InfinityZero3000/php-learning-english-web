@@ -78,6 +78,12 @@ class LeaderboardService
     }
 
     /** Gỡ user khỏi các bảng tuần còn sống (tuần này + tuần trước, TTL 14 ngày) — dùng khi xoá/ẩn danh tài khoản. */
+    /** Xoá bảng xếp hạng tuần hiện tại (seeder chạy lại không cộng dồn điểm). */
+    public function resetWeek(): void
+    {
+        $this->safe(fn () => Redis::del($this->weekKey()), null);
+    }
+
     public function forget(int $userId): void
     {
         $this->safe(function () use ($userId): void {

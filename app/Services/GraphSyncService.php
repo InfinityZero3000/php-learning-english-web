@@ -17,7 +17,7 @@ use Throwable;
 
 /**
  * Dựng lại đồ thị Neo4j từ catalog MongoDB (nguồn sự thật) và truy vấn chuỗi bài tiên quyết.
- * Cypher nằm ở các hằng số để copy sang docs/nosql/queries.cypher.
+ * Cypher nằm ở các hằng số để copy sang scripts/nosql/queries/queries.cypher.
  */
 class GraphSyncService
 {
