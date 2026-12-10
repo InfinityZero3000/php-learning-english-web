@@ -5,15 +5,12 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Course;
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminFileCatalogImportTest extends TestCase
 {
-    use RefreshDatabase;
-
     private const HEADER = 'course_title,course_slug,unit_title,lesson_title,lesson_content,word,meaning,pronunciation,part_of_speech,example';
 
     public function test_upload_is_disabled_by_default(): void
