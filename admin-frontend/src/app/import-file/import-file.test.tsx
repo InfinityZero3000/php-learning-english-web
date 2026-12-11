@@ -95,7 +95,7 @@ describe('Import file page', () => {
     const original = window.location;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     delete (window as any).location;
-    window.location = { ...original, assign: vi.fn() } as unknown as Location;
+    window.location = { ...original, assign: vi.fn() } as never;
 
     await renderPage();
     await waitFor(() => screen.getByRole('button', { name: /Review/i }));
@@ -107,6 +107,6 @@ describe('Import file page', () => {
 
     await waitFor(() => expect(window.location.assign).toHaveBeenCalledWith(expect.stringContaining('/api/v1/auth/oauth/google/admin?return=%2Fimport-file')));
 
-    window.location = original;
+    window.location = original as never;
   });
 });
