@@ -266,8 +266,7 @@ Auth/profile, catalog, quiz, progress, FSRS, learning session, teacher,
 admin/super-admin, tích hợp đa mô hình NoSQL (MongoDB, Redis, Neo4j, Elasticsearch)
 và hai giao diện Next.js đã có implementation và test.
 OpenAPI đã đồng bộ với runtime (parity hai chiều được `ApiContractParityTest`
-khoá). Các việc còn lại trước release là mở `apply` sang đủ 6 entity import
-(hiện chỉ `categories`), xác minh LexiLingo với provider thật, smoke test theo
+khoá). Các việc còn lại trước release là smoke test theo
 vai trò trên staging và diễn tập backup/rollback; xem
 [`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md), [`docs/PRODUCTION_ENV.md`](docs/PRODUCTION_ENV.md)
 và [`docs/architecture.md`](docs/architecture.md).

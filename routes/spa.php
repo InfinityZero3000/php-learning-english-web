@@ -34,7 +34,6 @@ use App\Http\Controllers\Api\V1\LearnerToolsController;
 use App\Http\Controllers\Api\V1\LearningSessionController;
 use App\Http\Controllers\Api\V1\LessonPathController;
 use App\Http\Controllers\Api\V1\LessonQuizController;
-use App\Http\Controllers\Api\V1\LexiLingoContentController;
 use App\Http\Controllers\Api\V1\MediaListeningController;
 use App\Http\Controllers\Api\V1\OAuthController;
 use App\Http\Controllers\Api\V1\PasswordController;
@@ -83,8 +82,6 @@ Route::prefix('api/v1')->group(function (): void {
     Route::get('/catalog/courses/{course}/lessons', [CatalogController::class, 'courseLessons']);
     Route::get('/catalog/lessons', [CatalogController::class, 'lessons']);
     Route::get('/catalog/lessons/{lesson}', [CatalogController::class, 'lesson']);
-    Route::get('/content/news', [LexiLingoContentController::class, 'news']);
-    Route::get('/content/youtube', [LexiLingoContentController::class, 'youtube']);
 
     Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:5,1');
     Route::get('/auth/oauth/{provider}', [OAuthController::class, 'redirect'])->middleware('throttle:10,1');
@@ -267,20 +264,12 @@ Route::prefix('api/v1')->group(function (): void {
             Route::get('/admin/learning/fsrs', [AdminLearningController::class, 'fsrs']);
             Route::get('/admin/learning/progress', [AdminLearningController::class, 'progress']);
             Route::get('/admin/learning/reports.csv', [AdminLearningController::class, 'report']);
-            Route::get('/admin/imports', [AdminContentOperationsController::class, 'checkpoints']);
-            Route::post('/admin/imports', [AdminContentOperationsController::class, 'start']);
-            Route::post('/admin/imports/reset', [AdminContentOperationsController::class, 'reset']);
-            Route::get('/admin/imports/runs', [AdminContentOperationsController::class, 'runs']);
-            Route::get('/admin/imports/runs/{adminImportRun}', [AdminContentOperationsController::class, 'run']);
-            Route::get('/admin/imports/runs/{adminImportRun}/items', [AdminContentOperationsController::class, 'items']);
-            Route::post('/admin/imports/runs/{adminImportRun}/apply', [AdminContentOperationsController::class, 'apply']);
             Route::get('/admin/imports/file/template', [AdminFileCatalogImportController::class, 'template']);
             Route::post('/admin/imports/file', [AdminFileCatalogImportController::class, 'upload']);
             Route::get('/admin/imports/file/runs', [AdminFileCatalogImportController::class, 'runs']);
             Route::get('/admin/imports/file/runs/{adminImportRun}', [AdminFileCatalogImportController::class, 'run']);
             Route::get('/admin/imports/file/runs/{adminImportRun}/items', [AdminFileCatalogImportController::class, 'items']);
             Route::post('/admin/imports/file/runs/{adminImportRun}/apply', [AdminFileCatalogImportController::class, 'apply']);
-            Route::get('/admin/content-feed', [AdminContentOperationsController::class, 'feed']);
             Route::get('/admin/notifications', [AdminContentOperationsController::class, 'notifications']);
             Route::post('/admin/notifications/{supervisionAlert}/read', [AdminContentOperationsController::class, 'readNotification']);
             Route::get('/admin/preferences', [AdminContentOperationsController::class, 'preferences']);
