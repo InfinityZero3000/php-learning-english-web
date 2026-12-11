@@ -44,6 +44,18 @@ return [
         'client_secret' => env('FACEBOOK_CLIENT_SECRET'),
         'redirect' => env('FACEBOOK_REDIRECT_URI'),
     ],
+    // When api_key is set, AI translate/STT/TTS/pronunciation/Trace-CAG run on Groq;
+    // otherwise they fall back to the LexiLingo partner services below.
+    'groq' => [
+        'api_key' => env('GROQ_API_KEY'),
+        'base_url' => env('GROQ_BASE_URL', 'https://api.groq.com/openai/v1'),
+        'chat_model' => env('GROQ_CHAT_MODEL', 'llama-3.3-70b-versatile'),
+        'stt_model' => env('GROQ_STT_MODEL', 'whisper-large-v3-turbo'),
+        'tts_model' => env('GROQ_TTS_MODEL', 'canopylabs/orpheus-v1-english'),
+        'tts_voice' => env('GROQ_TTS_VOICE', 'autumn'),
+        'timeout' => (int) env('GROQ_TIMEOUT', 30),
+    ],
+
     'lexilingo' => [
         'backend_url' => env('LEXILINGO_BACKEND_URL'),
         'ai_url' => env('LEXILINGO_AI_URL'),

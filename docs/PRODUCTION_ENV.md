@@ -65,6 +65,23 @@ Các biến sau bắt buộc khi `MAIL_MAILER=smtp`:
 
 Không sử dụng Mailtrap Sandbox ở production.
 
+### Groq (AI provider ưu tiên)
+
+Khi `GROQ_API_KEY` có giá trị, các endpoint `/ai/translate`, `/ai/pronunciation`, `/ai/speech-to-text`,
+`/ai/text-to-speech` và `/ai/trace-cag` chạy trên Groq (OpenAI-compatible); để trống thì dùng AI service
+LexiLingo bên dưới như cũ. Vẫn cần `FEATURE_AI` / `FEATURE_VOICE`.
+
+| Biến | Bắt buộc | Secret | Mục đích |
+|---|---:|---:|---|
+| `GROQ_API_KEY` | Khi dùng Groq | Có | Bearer token. Không gửi định danh learner lên Groq (Trace-CAG chỉ gửi khóa học, từ vựng và câu trả lời) |
+| `GROQ_CHAT_MODEL` | Không | Không | Mặc định `llama-3.3-70b-versatile` (dịch + Trace-CAG, JSON mode) |
+| `GROQ_STT_MODEL` | Không | Không | Mặc định `whisper-large-v3-turbo` |
+| `GROQ_TTS_MODEL` / `GROQ_TTS_VOICE` | Không | Không | Mặc định `canopylabs/orpheus-v1-english` / `autumn`. Orpheus: chỉ tiếng Anh, tối đa 200 ký tự, trả WAV |
+| `GROQ_TIMEOUT` | Không | Không | `30` giây |
+
+Điểm phát âm trên Groq được tính từ transcript Whisper so với `reference_text` (mức độ nghe rõ từng từ,
+không phải phân tích âm vị). Trace-CAG lưu `source = groq`; nếu Groq lỗi thì rơi về `local_fallback` như trước.
+
 ### LexiLingo
 
 | Biến | Bắt buộc | Secret | Mục đích |

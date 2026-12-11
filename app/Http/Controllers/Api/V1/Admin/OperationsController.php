@@ -30,6 +30,7 @@ class OperationsController extends Controller
             'type' => 'service_status',
             'features' => config('features'),
             'services' => [
+                'groq' => (bool) config('services.groq.api_key'),
                 'backend' => (bool) config('services.lexilingo.backend_url'),
                 'ai' => (bool) config('services.lexilingo.ai_url'),
                 'trace_cag' => (bool) config('services.lexilingo.trace_cag_service_token'),
