@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Assignment;
 use App\Models\InterventionNote;
 use App\Models\LearningEvent;
+use App\Models\Lesson;
 use App\Models\OperationsAudit;
-use App\Models\Progress;
 use App\Models\SupervisionAlert;
 use App\Models\TeacherAssignment;
 use App\Models\User;
+use App\Models\Vocabulary;
+use App\Services\LearnerProgressSummary;
 use App\Support\ApiResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -24,12 +26,16 @@ class TeacherController extends Controller
     public function learners(Request $request): JsonResponse
     {
         $this->teacher($request);
-        $learners = User::query()->whereIn('id', TeacherAssignment::query()
+        $perPage = min(100, max(1, $request->integer('per_page', 20)));
+        $page = User::query()->whereIn('id', TeacherAssignment::query()
             ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all())
-            ->with('role:id,slug')->get(['id', 'name', 'email', 'role_id'])
-            ->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray()]);
+            ->with('role:id,slug')->orderBy('name')
+            ->paginate($perPage, ['id', 'name', 'email', 'role_id']);
 
-        return ApiResponse::success($learners);
+        return ApiResponse::success(
+            collect($page->items())->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray()]),
+            meta: ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
+        );
     }
 
     public function learner(Request $request, User $learner): JsonResponse
@@ -41,16 +47,46 @@ class TeacherController extends Controller
         ]);
     }
 
-    public function progress(Request $request, User $learner): JsonResponse
+    public function progress(Request $request, User $learner, LearnerProgressSummary $summary): JsonResponse
     {
         $this->assigned($request, $learner);
 
-        return ApiResponse::success([
-            'type' => 'progress',
-            'learner_id' => $learner->id,
-            'completed_lessons' => Progress::query()->where('user_id', $learner->id)->count(),
-            'recent_events' => LearningEvent::query()->where('user_id', $learner->id)->where('occurred_at', '>=', now()->subDays(7))->count(),
-        ]);
+        $data = $summary->build($learner);
+        $data['type'] = 'teacher_progress';
+        $data['learner_id'] = $learner->id;
+        foreach ($data['courses'] as &$course) {
+            $course['next_lesson'] = $this->nextLesson($course['units']);
+        }
+        unset($course);
+        $data['overdue_assignments'] = Assignment::query()->where('learner_id', $learner->id)
+            ->whereIn('status', ['pending', 'in_progress'])
+            ->whereNotNull('due_at')->where('due_at', '<', now('UTC'))
+            ->with(['lesson:id,title', 'vocabulary:id,word'])
+            ->get()
+            ->map(fn (Assignment $assignment): array => [
+                'id' => $assignment->id,
+                'due_at' => $assignment->due_at?->toISOString(),
+                'target' => $assignment->lesson?->title ?? $assignment->vocabulary?->word,
+            ])->all();
+
+        return ApiResponse::success($data);
+    }
+
+    /**
+     * First not-yet-completed lesson across a course's units, in display order.
+     * Derived from the already-loaded course payload — no extra query.
+     */
+    private function nextLesson(array $units): ?array
+    {
+        foreach ($units as $unit) {
+            foreach ($unit['lessons'] as $lesson) {
+                if (! $lesson['completed']) {
+                    return ['id' => $lesson['id'], 'title' => $lesson['title']];
+                }
+            }
+        }
+
+        return null;
     }
 
     public function evidence(Request $request, User $learner): JsonResponse
@@ -104,10 +140,16 @@ class TeacherController extends Controller
     {
         $this->teacher($request);
         $learnerIds = TeacherAssignment::query()->where('teacher_id', $request->user()->id)->pluck('learner_id')->all();
+        $perPage = min(100, max(1, $request->integer('per_page', 20)));
+        $page = SupervisionAlert::query()->with('learner:id,name,email')
+            ->whereIn('learner_id', $learnerIds)
+            ->when($request->query('state'), fn ($query, $state) => $query->where('state', $state))
+            ->latest('detected_at')->paginate($perPage);
 
-        return ApiResponse::success(SupervisionAlert::query()->with('learner:id,name,email')
-            ->whereIn('learner_id', $learnerIds)->latest('detected_at')->get()
-            ->map(fn (SupervisionAlert $alert) => ['type' => 'supervision_alert', ...$alert->toArray()]));
+        return ApiResponse::success(
+            collect($page->items())->map(fn (SupervisionAlert $alert) => ['type' => 'supervision_alert', ...$alert->toArray()]),
+            meta: ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
+        );
     }
 
     public function alert(Request $request, SupervisionAlert $alert): JsonResponse
@@ -127,18 +169,26 @@ class TeacherController extends Controller
             'resolution_code' => ['required', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
+        $fingerprint = $this->fingerprint(['resolve', $alert->id, $data]);
+        if ($audit = $this->replay($request, 'alert.resolved', $fingerprint)) {
+            return ApiResponse::success(['type' => 'supervision_alert', ...SupervisionAlert::findOrFail($audit->target_id)->toArray()]);
+        }
+        $resolutionNote = $data['resolution_code'].(($data['note'] ?? null) ? ': '.$data['note'] : '');
 
-        DB::transaction(function () use ($alert, $data, $request) {
-            $locked = SupervisionAlert::query()->whereKey($alert->id)->lockForUpdate()->firstOrFail();
-            if ($locked->state === 'resolved') {
-                throw new ConflictHttpException('Alert has already been resolved.');
+        try {
+            DB::transaction(function () use ($request, $alert, $fingerprint, $resolutionNote): void {
+                $locked = SupervisionAlert::query()->lockForUpdate()->findOrFail($alert->id);
+                $locked->update([
+                    'state' => 'resolved', 'active_fingerprint' => null, 'resolved_at' => now('UTC'),
+                    'resolved_by' => $request->user()->id, 'resolution_note' => $resolutionNote,
+                ]);
+                $this->audit($request, 'alert.resolved', 'supervision_alert', $locked->id, $fingerprint, $locked->toArray());
+            });
+        } catch (QueryException $exception) {
+            if (! $this->replay($request, 'alert.resolved', $fingerprint)) {
+                throw $exception;
             }
-            $locked->update([
-                'state' => 'resolved', 'active_fingerprint' => null, 'resolved_at' => now('UTC'),
-                'resolved_by' => $request->user()->id,
-                'resolution_note' => $data['resolution_code'].(($data['note'] ?? null) ? ': '.$data['note'] : ''),
-            ]);
-        });
+        }
 
         return ApiResponse::success(['type' => 'supervision_alert', ...$alert->refresh()->toArray()]);
     }
@@ -146,14 +196,19 @@ class TeacherController extends Controller
     public function assignments(Request $request): JsonResponse
     {
         $this->teacher($request);
-
-        return ApiResponse::success(Assignment::query()->with(['learner:id,name', 'lesson:id,title', 'vocabulary:id,word'])
+        $perPage = min(100, max(1, $request->integer('per_page', 20)));
+        $page = Assignment::query()->with(['learner:id,name', 'lesson:id,title', 'vocabulary:id,word'])
             ->when(! $request->user()->hasRole('super_admin'), fn ($query) => $query
                 ->where('teacher_id', $request->user()->id)
                 ->whereIn('learner_id', TeacherAssignment::query()
                     ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all()))
-            ->latest()->get()
-            ->map(fn (Assignment $assignment) => ['type' => 'assignment', ...$assignment->toArray()]));
+            ->when($request->query('status'), fn ($query, $status) => $query->where('status', $status))
+            ->latest()->paginate($perPage);
+
+        return ApiResponse::success(
+            collect($page->items())->map(fn (Assignment $assignment) => ['type' => 'assignment', ...$assignment->toArray()]),
+            meta: ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
+        );
     }
 
     public function createAssignment(Request $request): JsonResponse
@@ -164,15 +219,16 @@ class TeacherController extends Controller
             'lesson_id' => ['nullable', 'integer', 'exists:lessons,id', 'required_without:vocabulary_id'],
             'vocabulary_id' => ['nullable', 'integer', 'exists:vocabularies,id', 'required_without:lesson_id'],
             'instructions' => ['nullable', 'string', 'max:2000'],
-            'due_at' => ['nullable', 'date'],
+            'due_at' => ['nullable', 'date', 'after_or_equal:now'],
         ]);
         if (isset($data['lesson_id'], $data['vocabulary_id'])) {
             throw ValidationException::withMessages(['lesson_id' => 'Choose either a lesson or vocabulary target, not both.']);
         }
+        $this->assertLearnableTarget($data);
         $learner = User::findOrFail($data['learner_id']);
         $this->assigned($request, $learner);
-        $fingerprint = $this->assignmentFingerprint(['create', $data]);
-        if ($audit = $this->assignmentReplay($request, 'assignment.created', $fingerprint)) {
+        $fingerprint = $this->fingerprint(['create', $data]);
+        if ($audit = $this->replay($request, 'assignment.created', $fingerprint)) {
             return ApiResponse::success([
                 'type' => 'assignment',
                 ...Assignment::with(['learner:id,name', 'lesson:id,title', 'vocabulary:id,word'])
@@ -185,12 +241,12 @@ class TeacherController extends Controller
                 $assignment = Assignment::create([
                     ...$data, 'teacher_id' => $request->user()->id, 'status' => 'pending',
                 ]);
-                $this->assignmentAudit($request, 'assignment.created', $assignment, $fingerprint);
+                $this->audit($request, 'assignment.created', 'assignment', $assignment->id, $fingerprint, $assignment->toArray());
 
                 return $assignment;
             })->load(['learner:id,name', 'lesson:id,title', 'vocabulary:id,word']);
         } catch (QueryException $exception) {
-            if ($audit = $this->assignmentReplay($request, 'assignment.created', $fingerprint)) {
+            if ($audit = $this->replay($request, 'assignment.created', $fingerprint)) {
                 $assignment = Assignment::with(['learner:id,name', 'lesson:id,title', 'vocabulary:id,word'])
                     ->findOrFail($audit->target_id);
             } else {
@@ -201,6 +257,24 @@ class TeacherController extends Controller
         return ApiResponse::success(['type' => 'assignment', ...$assignment->toArray()], status: 201);
     }
 
+    /**
+     * A lesson target must be published; a vocabulary target must belong to a published,
+     * learnable lesson (not an orphan word with no lesson_id).
+     */
+    private function assertLearnableTarget(array $data): void
+    {
+        if (isset($data['lesson_id'])) {
+            $published = Lesson::query()->whereKey($data['lesson_id'])->where('status', 'published')->exists();
+            abort_unless($published, 422, 'Lesson must be published before it can be assigned.');
+        }
+        if (isset($data['vocabulary_id'])) {
+            $learnable = Vocabulary::query()->whereKey($data['vocabulary_id'])
+                ->whereHas('lesson', fn ($query) => $query->where('status', 'published'))
+                ->exists();
+            abort_unless($learnable, 422, 'Vocabulary must belong to a published lesson before it can be assigned.');
+        }
+    }
+
     public function updateAssignment(Request $request, Assignment $assignment): JsonResponse
     {
         $this->assigned($request, $assignment->learner);
@@ -208,20 +282,20 @@ class TeacherController extends Controller
         $data = $request->validate([
             'status' => ['sometimes', 'string', 'in:pending,in_progress,cancelled'],
             'instructions' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'due_at' => ['sometimes', 'nullable', 'date'],
+            'due_at' => ['sometimes', 'nullable', 'date', 'after_or_equal:now'],
         ]);
         abort_if($assignment->status === 'completed', 409, 'Completed assignments cannot be changed.');
-        $fingerprint = $this->assignmentFingerprint(['update', $assignment->id, $data]);
-        if ($audit = $this->assignmentReplay($request, 'assignment.updated', $fingerprint)) {
+        $fingerprint = $this->fingerprint(['update', $assignment->id, $data]);
+        if ($audit = $this->replay($request, 'assignment.updated', $fingerprint)) {
             $assignment = Assignment::findOrFail($audit->target_id);
         } else {
             try {
                 DB::transaction(function () use ($request, $assignment, $data, $fingerprint): void {
                     $assignment->update($data);
-                    $this->assignmentAudit($request, 'assignment.updated', $assignment, $fingerprint);
+                    $this->audit($request, 'assignment.updated', 'assignment', $assignment->id, $fingerprint, $assignment->toArray());
                 });
             } catch (QueryException $exception) {
-                if (! $this->assignmentReplay($request, 'assignment.updated', $fingerprint)) {
+                if (! $this->replay($request, 'assignment.updated', $fingerprint)) {
                     throw $exception;
                 }
                 $assignment->refresh();
@@ -255,7 +329,27 @@ class TeacherController extends Controller
                 ->exists(), 422);
         }
 
-        $note = InterventionNote::create([...$data, 'teacher_id' => $request->user()->id]);
+        $fingerprint = $this->fingerprint(['note', $data]);
+        if ($audit = $this->replay($request, 'intervention_note.created', $fingerprint)) {
+            return ApiResponse::success([
+                'type' => 'intervention_note',
+                ...InterventionNote::findOrFail($audit->target_id)->toArray(),
+            ], status: 201);
+        }
+
+        try {
+            $note = DB::transaction(function () use ($request, $data, $fingerprint): InterventionNote {
+                $note = InterventionNote::create([...$data, 'teacher_id' => $request->user()->id]);
+                $this->audit($request, 'intervention_note.created', 'intervention_note', $note->id, $fingerprint, $note->toArray());
+
+                return $note;
+            });
+        } catch (QueryException $exception) {
+            if (! $audit = $this->replay($request, 'intervention_note.created', $fingerprint)) {
+                throw $exception;
+            }
+            $note = InterventionNote::findOrFail($audit->target_id);
+        }
 
         return ApiResponse::success(['type' => 'intervention_note', ...$note->toArray()], status: 201);
     }
@@ -273,7 +367,13 @@ class TeacherController extends Controller
             ->where('teacher_id', $request->user()->id)->where('learner_id', $learner->id)->exists(), 403);
     }
 
-    private function assignmentReplay(Request $request, string $action, string $fingerprint): ?OperationsAudit
+    /**
+     * Shared idempotency + audit trail for every mutating teacher action (assignments, alerts,
+     * intervention notes). Same X-Request-ID + same payload replays the prior result; same
+     * X-Request-ID with a different payload is rejected as reuse. Mirrors the pattern in
+     * Admin\UserController so replay safety is consistent across the codebase.
+     */
+    private function replay(Request $request, string $action, string $fingerprint): ?OperationsAudit
     {
         $requestId = $request->header('X-Request-ID');
         validator(['request_id' => $requestId], ['request_id' => ['required', 'uuid']])->validate();
@@ -285,18 +385,18 @@ class TeacherController extends Controller
         return $audit;
     }
 
-    private function assignmentAudit(Request $request, string $action, Assignment $assignment, string $fingerprint): void
+    private function audit(Request $request, string $action, string $targetType, int $targetId, string $fingerprint, array $afterState): void
     {
         OperationsAudit::create([
             'actor_id' => $request->user()->id, 'action' => $action,
-            'target_type' => 'assignment', 'target_id' => (string) $assignment->id,
+            'target_type' => $targetType, 'target_id' => (string) $targetId,
             'request_id' => $request->header('X-Request-ID'),
             'context' => ['fingerprint' => $fingerprint],
-            'after_state' => $assignment->toArray(), 'occurred_at' => now('UTC'),
+            'after_state' => $afterState, 'occurred_at' => now('UTC'),
         ]);
     }
 
-    private function assignmentFingerprint(array $payload): string
+    private function fingerprint(array $payload): string
     {
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
     }
