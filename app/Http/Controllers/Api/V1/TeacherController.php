@@ -25,7 +25,7 @@ class TeacherController extends Controller
     {
         $this->teacher($request);
         $learners = User::query()->whereIn('id', TeacherAssignment::query()
-            ->where('teacher_id', $request->user()->id)->select('learner_id'))
+            ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all())
             ->with('role:id,slug')->get(['id', 'name', 'email', 'role_id'])
             ->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray()]);
 
@@ -103,7 +103,7 @@ class TeacherController extends Controller
     public function alerts(Request $request): JsonResponse
     {
         $this->teacher($request);
-        $learnerIds = TeacherAssignment::query()->where('teacher_id', $request->user()->id)->select('learner_id');
+        $learnerIds = TeacherAssignment::query()->where('teacher_id', $request->user()->id)->pluck('learner_id')->all();
 
         return ApiResponse::success(SupervisionAlert::query()->with('learner:id,name,email')
             ->whereIn('learner_id', $learnerIds)->latest('detected_at')->get()
@@ -127,11 +127,18 @@ class TeacherController extends Controller
             'resolution_code' => ['required', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:2000'],
         ]);
-        $alert->update([
-            'state' => 'resolved', 'active_fingerprint' => null, 'resolved_at' => now('UTC'),
-            'resolved_by' => $request->user()->id,
-            'resolution_note' => $data['resolution_code'].(($data['note'] ?? null) ? ': '.$data['note'] : ''),
-        ]);
+
+        DB::transaction(function () use ($alert, $data, $request) {
+            $locked = SupervisionAlert::query()->whereKey($alert->id)->lockForUpdate()->firstOrFail();
+            if ($locked->state === 'resolved') {
+                throw new ConflictHttpException('Alert has already been resolved.');
+            }
+            $locked->update([
+                'state' => 'resolved', 'active_fingerprint' => null, 'resolved_at' => now('UTC'),
+                'resolved_by' => $request->user()->id,
+                'resolution_note' => $data['resolution_code'].(($data['note'] ?? null) ? ': '.$data['note'] : ''),
+            ]);
+        });
 
         return ApiResponse::success(['type' => 'supervision_alert', ...$alert->refresh()->toArray()]);
     }
@@ -144,7 +151,7 @@ class TeacherController extends Controller
             ->when(! $request->user()->hasRole('super_admin'), fn ($query) => $query
                 ->where('teacher_id', $request->user()->id)
                 ->whereIn('learner_id', TeacherAssignment::query()
-                    ->where('teacher_id', $request->user()->id)->select('learner_id')))
+                    ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all()))
             ->latest()->get()
             ->map(fn (Assignment $assignment) => ['type' => 'assignment', ...$assignment->toArray()]));
     }

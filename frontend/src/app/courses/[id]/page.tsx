@@ -11,10 +11,11 @@ import {
   IconLock,
   IconPlayerPlay,
   IconRefresh,
+  IconRoute,
   IconSparkles,
   IconTrophy,
 } from "@tabler/icons-react";
-import { api, lessonQuizzes, type LessonQuizSummary } from "@/lib/api";
+import { api, lessonQuizzes, type LessonGraphPath, type LessonQuizSummary } from "@/lib/api";
 import type { CourseLearningPath, CoursePathLesson } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -110,30 +111,35 @@ export function CoursePathView({ courseId }: { courseId: number }) {
           ? "Chưa có bài khả dụng"
         : "Tham gia khóa học";
 
-  return <div className="mx-auto max-w-6xl space-y-8 pb-10">
+  return <div className="mx-auto max-w-7xl space-y-8 pb-10">
     <Link href="/courses" className="inline-flex items-center gap-2 rounded-lg font-bold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"><IconArrowLeft className="h-5 w-5" />Danh sách khóa học</Link>
 
-    <header className="relative isolate overflow-hidden rounded-[2rem] border-2 border-primary/20 bg-[#063f5b] px-6 py-8 text-white shadow-lifted sm:px-10 sm:py-11">
-      <div aria-hidden="true" className="absolute -right-16 -top-20 -z-10 h-64 w-64 rounded-full bg-cyan-300/25 blur-2xl" />
-      <div aria-hidden="true" className="absolute -bottom-24 left-1/3 -z-10 h-56 w-56 rounded-full bg-secondary/25 blur-3xl" />
-      <div className="grid items-end gap-8 lg:grid-cols-[1fr_18rem]">
-        <div>
-          <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-black uppercase tracking-[.18em]"><IconSparkles className="h-4 w-4" />Editorial learning path</p>
-          <h1 className="mt-5 max-w-3xl font-display text-4xl font-bold leading-tight text-balance sm:text-5xl">{path.course.title}</h1>
-          <p className="mt-4 max-w-3xl text-base leading-7 text-white/80 text-pretty">{path.course.description || "Một lộ trình rõ ràng từ bài đầu tiên đến khả năng sử dụng tiếng Anh tự tin."}</p>
-          <div className="mt-6 flex flex-wrap gap-2 text-sm font-bold">
-            <span className="rounded-full bg-white/10 px-4 py-2">{path.course.estimated_duration ?? 0} phút</span>
-            <span className="rounded-full bg-white/10 px-4 py-2">{path.course.total_xp ?? 0} XP</span>
-            <span className="rounded-full bg-white/10 px-4 py-2">{path.progress.total_lessons} bài học</span>
-          </div>
-        </div>
-        <div className="rounded-3xl border border-white/20 bg-white/10 p-5 backdrop-blur-sm">
-          <div className="flex items-end justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[.16em] text-white/65">Tiến độ tổng</p><p className="mt-1 text-5xl font-black tabular-nums">{path.progress.percentage}%</p></div><IconTrophy aria-hidden="true" className="h-12 w-12 text-secondary" /></div>
-          <Progress value={path.progress.percentage} className="mt-5 bg-white/15 [&>div]:bg-secondary" />
-          <p className="mt-3 text-sm font-bold text-white/75">{path.progress.completed_lessons}/{path.progress.total_lessons} bài đã hoàn thành</p>
-        </div>
+    <header className="overflow-hidden rounded-3xl border-2 border-primary/20 bg-gradient-to-br from-[#006590] to-[#0891b2] p-7 text-white shadow-xl md:p-10">
+      <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-3 py-1.5 text-xs font-black uppercase tracking-[.18em]"><IconSparkles className="h-4 w-4" />Editorial learning path</p>
+      <h1 className="mt-5 max-w-3xl font-display text-4xl font-bold leading-tight text-balance md:text-5xl">{path.course.title}</h1>
+      <p className="mt-4 max-w-3xl text-base leading-7 text-white/80 text-pretty">{path.course.description || "Một lộ trình rõ ràng từ bài đầu tiên đến khả năng sử dụng tiếng Anh tự tin."}</p>
+      <div className="mt-7 flex flex-wrap gap-3 text-sm font-bold">
+        <span className="rounded-full bg-white/15 px-4 py-2">{path.course.estimated_duration ?? 0} phút</span>
+        <span className="rounded-full bg-white/15 px-4 py-2">{path.course.total_xp ?? 0} XP</span>
+        <span className="rounded-full bg-white/15 px-4 py-2">{path.progress.total_lessons} bài học</span>
       </div>
     </header>
+
+    <section className="grid gap-4 sm:grid-cols-2" aria-label="Tiến độ khóa học">
+      <Card className="p-5">
+        <div className="flex items-center gap-4">
+          <span className="rounded-2xl bg-accent p-3 text-primary"><IconTrophy className="h-7 w-7" /></span>
+          <div className="min-w-0 flex-1"><p className="text-3xl font-bold tabular-nums">{path.progress.percentage}%</p><p className="text-sm text-muted-foreground">Tiến độ tổng</p></div>
+        </div>
+        <Progress value={path.progress.percentage} className="mt-4 h-2" />
+      </Card>
+      <Card className="p-5">
+        <div className="flex items-center gap-4">
+          <span className="rounded-2xl bg-emerald-100 p-3 text-emerald-800"><IconCircleCheck className="h-7 w-7" /></span>
+          <div><p className="text-3xl font-bold tabular-nums">{path.progress.completed_lessons}/{path.progress.total_lessons}</p><p className="text-sm text-muted-foreground">Bài đã hoàn thành</p></div>
+        </div>
+      </Card>
+    </section>
 
     {message && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-800">{message}</p>}
 
@@ -144,7 +150,7 @@ export function CoursePathView({ courseId }: { courseId: number }) {
 
     <section aria-labelledby="course-units-title">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-[.2em] text-primary">Course map</p><h2 id="course-units-title" className="mt-1 font-display text-3xl font-bold">Các chặng học</h2></div><p className="max-w-lg text-sm text-muted-foreground">Trạng thái mở khóa do server tính từ tiến độ thật; hoàn thành prerequisite để đi tiếp.</p></div>
-      {path.units.length ? <div className="space-y-6">{path.units.map((unit, unitIndex) => <article key={unit.id ?? `general-${unitIndex}`} className="overflow-hidden rounded-[1.75rem] border-2 border-border bg-card shadow-sm">
+      {path.units.length ? <div className="space-y-6">{path.units.map((unit, unitIndex) => <article key={unit.id ?? `general-${unitIndex}`} className="overflow-hidden rounded-3xl border-2 border-border bg-card shadow-sm">
         <div className="relative flex flex-wrap items-start justify-between gap-4 border-b-2 border-border p-6">
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-2" style={{ backgroundColor: safeColor(unit.background_color) }} />
           <div className="pl-3"><p className="text-xs font-black uppercase tracking-[.18em] text-primary">Unit {unit.id === null ? "General" : String(unitIndex + 1).padStart(2, "0")}</p><h3 className="mt-1 font-display text-2xl font-bold">{unit.title}</h3><p className="mt-2 max-w-2xl text-sm text-muted-foreground">{unit.description || "A focused group of lessons in your course journey."}</p></div>
@@ -159,14 +165,98 @@ export function CoursePathView({ courseId }: { courseId: number }) {
 function LessonRow({ lesson, index, quiz, courseId }: { lesson: CoursePathLesson; index: number; quiz?: LessonQuizSummary; courseId: number }) {
   const completed = lesson.status === "completed";
   const locked = lesson.status === "locked";
-  return <article aria-label={lesson.title} className="grid gap-4 py-5 sm:grid-cols-[3rem_1fr_auto] sm:items-center">
-    <span aria-hidden="true" className={`grid h-11 w-11 place-items-center rounded-2xl border-2 font-display font-black ${completed ? "border-emerald-200 bg-emerald-50 text-emerald-700" : locked ? "border-border bg-muted text-muted-foreground" : "border-primary/25 bg-accent text-primary"}`}>{completed ? <IconCircleCheck /> : locked ? <IconLock /> : index + 1}</span>
-    <div>
-      <div className="flex flex-wrap items-center gap-2"><h4 className="font-display text-lg font-bold">{lesson.title}</h4><Status lesson={lesson} /></div>
-      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground"><span className="inline-flex items-center gap-1"><IconClock className="h-4 w-4" />{lesson.estimated_minutes ?? 0} phút</span><span>{lesson.xp_reward ?? 0} XP</span></p>
-      {lesson.locked_reason && <p className="mt-2 text-sm font-bold text-amber-800">{lesson.locked_reason}</p>}
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphData, setGraphData] = useState<LessonGraphPath | null>(null);
+  const [graphSource, setGraphSource] = useState<string>();
+
+  async function toggleGraph() {
+    if (graphOpen) {
+      setGraphOpen(false);
+      return;
+    }
+    setGraphOpen(true);
+    if (graphData || typeof api.lessonPath !== "function") return;
+    setGraphLoading(true);
+    try {
+      const response = await api.lessonPath(lesson.id);
+      setGraphData(response.data);
+      setGraphSource(typeof response.meta?.source === "string" ? response.meta.source : undefined);
+    } catch {
+      setGraphSource("unavailable");
+    } finally {
+      setGraphLoading(false);
+    }
+  }
+
+  return <article aria-label={lesson.title} className="py-5">
+    <div className="grid gap-4 sm:grid-cols-[3rem_1fr_auto] sm:items-center">
+      <span aria-hidden="true" className={`grid h-11 w-11 place-items-center rounded-2xl border-2 font-display font-black ${completed ? "border-emerald-200 bg-emerald-50 text-emerald-700" : locked ? "border-border bg-muted text-muted-foreground" : "border-primary/25 bg-accent text-primary"}`}>{completed ? <IconCircleCheck /> : locked ? <IconLock /> : index + 1}</span>
+      <div>
+        <div className="flex flex-wrap items-center gap-2"><h4 className="font-display text-lg font-bold">{lesson.title}</h4><Status lesson={lesson} /></div>
+        <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground"><span className="inline-flex items-center gap-1"><IconClock className="h-4 w-4" />{lesson.estimated_minutes ?? 0} phút</span><span>{lesson.xp_reward ?? 0} XP</span></p>
+        {lesson.locked_reason && <p className="mt-2 text-sm font-bold text-amber-800">{lesson.locked_reason}</p>}
+      </div>
+      {!locked ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" aria-expanded={graphOpen} onClick={() => void toggleGraph()}>
+            <IconRoute className="h-4 w-4" />
+            Chi tiết lộ trình
+          </Button>
+          {quiz ? (
+            <Button asChildCompat="a" variant="outline" size="sm">
+              <Link href={`/quiz?lesson_quiz=${quiz.id}&course=${courseId}&lesson=${lesson.id}`}>Làm quiz</Link>
+            </Button>
+          ) : null}
+        </div>
+      ) : <span aria-hidden="true" />}
     </div>
-    {quiz && !locked ? <Button asChildCompat="a" variant="outline" size="sm"><Link href={`/quiz?lesson_quiz=${quiz.id}&course=${courseId}&lesson=${lesson.id}`}>Làm quiz</Link></Button> : <span aria-hidden="true" />}
+    {graphOpen ? (
+      <div className="mt-4 rounded-2xl border-2 border-border bg-muted/40 p-4 text-sm sm:ml-15">
+        {graphLoading ? (
+          <p className="font-bold text-muted-foreground">Đang truy vấn đồ thị bài học…</p>
+        ) : graphSource === "unavailable" ? (
+          <p className="font-semibold text-muted-foreground">Đồ thị lộ trình Neo4j hiện chưa khả dụng.</p>
+        ) : graphData ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <p className="text-xs font-black uppercase tracking-wider text-primary">Chuỗi bài tiên quyết (Neo4j)</p>
+              {graphData.prerequisites.length > 0 ? (
+                <ol className="mt-2 space-y-1.5">
+                  {graphData.prerequisites.map((pre) => (
+                    <li key={pre.id} className="flex items-center justify-between rounded-lg bg-card px-3 py-1.5 font-semibold">
+                      <span>{pre.title || `Bài #${pre.id}`}</span>
+                      <span className="text-xs text-muted-foreground">Bậc {pre.depth}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="mt-2 text-muted-foreground">Bài này không yêu cầu bài tiên quyết trước đó.</p>
+              )}
+            </div>
+            <div>
+              <p className="text-xs font-black uppercase tracking-wider text-primary">Từ vựng mở rộng cùng chủ đề</p>
+              {graphData.related_vocabulary.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {graphData.related_vocabulary.map((vocab) => (
+                    <Link
+                      key={vocab.id}
+                      href={`/vocabulary?word=${vocab.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 font-bold text-primary hover:border-primary"
+                    >
+                      <span>{vocab.word}</span>
+                      {vocab.topic ? <span className="text-xs font-normal text-muted-foreground">· {vocab.topic}</span> : null}
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-muted-foreground">Chưa có từ vựng mở rộng cùng chủ đề.</p>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    ) : null}
   </article>;
 }
 

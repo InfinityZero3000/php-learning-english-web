@@ -29,7 +29,7 @@ class AdminQuizService
             }
             $oldLessonId = $quiz->lesson_id;
             $quiz->update(collect($data)->except('questions')->all());
-            $quiz->questions()->delete();
+            $quiz->questions()->get()->each->delete(); // từng model để cascade xuống answers (không còn FK)
             $this->replaceQuestions($quiz, $data['questions']);
             foreach (array_unique([$oldLessonId, $quiz->lesson_id]) as $lessonId) {
                 Lesson::query()->findOrFail($lessonId)->applyLocalEdit([]);

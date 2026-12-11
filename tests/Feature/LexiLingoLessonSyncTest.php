@@ -9,14 +9,11 @@ use App\Models\Level;
 use App\Models\Question;
 use App\Models\Quiz;
 use App\Services\Import\LessonContentImporter;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class LexiLingoLessonSyncTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

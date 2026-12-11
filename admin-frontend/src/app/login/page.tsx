@@ -7,6 +7,7 @@ import { auth } from '@/lib/api';
 const errors: Record<string, string> = {
   denied: 'Tài khoản Google này không có quyền truy cập trang quản trị.',
   configuration: 'Đăng nhập quản trị chưa được cấu hình. Vui lòng liên hệ người vận hành.',
+  expired: 'Phiên đăng nhập Google của bạn đã hết hạn. Vui lòng đăng nhập lại.',
 };
 
 function LoginCard() {

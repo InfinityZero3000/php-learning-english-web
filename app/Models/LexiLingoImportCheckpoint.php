@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class LexiLingoImportCheckpoint extends Model
+class LexiLingoImportCheckpoint extends MongoDocument
 {
     protected $table = 'lexilingo_import_checkpoints';
 

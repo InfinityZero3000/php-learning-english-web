@@ -8,7 +8,6 @@ use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -17,8 +16,6 @@ use Tests\TestCase;
 
 class AdminCatalogApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     #[DataProvider('adminReadRoutes')]
     public function test_admin_and_super_admin_can_read_catalog_contracts(string $role, string $uri): void
     {
@@ -60,12 +57,12 @@ class AdminCatalogApiTest extends TestCase
             ->assertCreated()->assertJsonPath('data.id', $id);
         $this->withHeader('X-Request-ID', $requestId)->postJson('/api/v1/admin/catalog/decks', [...$payload, 'name' => 'Other'])
             ->assertConflict();
-        $this->assertDatabaseCount('operations_audits', 1);
+        $this->assertDatabaseCount('operations_audits', 1, 'mongodb');
 
         $deleteId = (string) Str::uuid();
         $this->withHeader('X-Request-ID', $deleteId)->deleteJson("/api/v1/admin/catalog/decks/{$id}")->assertNoContent();
         $this->withHeader('X-Request-ID', $deleteId)->deleteJson("/api/v1/admin/catalog/decks/{$id}")->assertNoContent();
-        $this->assertDatabaseCount('operations_audits', 2);
+        $this->assertDatabaseCount('operations_audits', 2, 'mongodb');
     }
 
     public function test_admin_can_manage_level_topic_and_vocabulary_contracts(): void

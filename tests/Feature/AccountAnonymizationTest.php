@@ -12,14 +12,11 @@ use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Models\VocabularyReview;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AccountAnonymizationTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_profile_deletion_anonymizes_account_and_retained_history(): void
     {
         $this->seed();
@@ -107,7 +104,7 @@ class AccountAnonymizationTest extends TestCase
         $this->assertModelExists($review);
         $this->assertDatabaseMissing('learning_sessions', ['user_id' => $user->id]);
         $this->assertDatabaseMissing('sessions', ['user_id' => $user->id]);
-        $this->assertDatabaseMissing('media_listening_sessions', ['user_id' => $user->id]);
+        $this->assertDatabaseMissing('media_listening_sessions', ['user_id' => $user->id], 'mongodb');
         $this->assertDatabaseMissing('vocabulary_quiz_sessions', ['user_id' => $user->id]);
         $this->assertDatabaseMissing('learner_import_runs', ['user_id' => $user->id]);
         $this->assertDatabaseMissing('learner_notification_reads', ['user_id' => $user->id]);

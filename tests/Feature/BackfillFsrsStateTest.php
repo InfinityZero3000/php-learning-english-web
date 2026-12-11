@@ -9,13 +9,10 @@ use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use App\Models\VocabularyReview;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class BackfillFsrsStateTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_it_replays_reviews_and_is_idempotent(): void
     {
         $user = User::factory()->create();
@@ -62,11 +59,11 @@ class BackfillFsrsStateTest extends TestCase
         $this->assertEqualsWithDelta($expected['difficulty'], $state->difficulty, 1e-9);
         $this->assertSame(
             [0, 1, 2],
-            $state->reviews()->orderBy('reviewed_at')->pluck('base_revision')->all(),
+            $state->reviews()->orderBy('reviewed_at')->orderBy('id')->pluck('base_revision')->all(),
         );
         $this->assertSame(
             [1, 2, 3],
-            $state->reviews()->orderBy('reviewed_at')->pluck('resulting_revision')->all(),
+            $state->reviews()->orderBy('reviewed_at')->orderBy('id')->pluck('resulting_revision')->all(),
         );
         $this->assertFalse($state->reviews()->whereNull('before_state')->exists());
         $this->assertFalse($state->reviews()->whereNull('after_due_at')->exists());

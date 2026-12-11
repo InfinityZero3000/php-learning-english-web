@@ -6,13 +6,10 @@ use App\Models\Level;
 use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class CatalogSeederTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_database_seeder_creates_only_deterministic_catalog_data(): void
     {
         $this->seed();
@@ -22,7 +19,7 @@ class CatalogSeederTest extends TestCase
             ['name' => 'Learner', 'slug' => 'learner'],
             ['name' => 'Teacher', 'slug' => 'teacher'],
             ['name' => 'Super Admin', 'slug' => 'super_admin'],
-        ], Role::query()->orderBy('id')->get(['name', 'slug'])->toArray());
+        ], Role::query()->orderBy('id')->get()->map->only(['name', 'slug'])->all());
 
         $this->assertEqualsCanonicalizing([
             ['name' => 'Beginner', 'slug' => 'beginner', 'sort_order' => 1],
@@ -34,7 +31,7 @@ class CatalogSeederTest extends TestCase
             ['name' => 'B2', 'slug' => 'b2', 'sort_order' => 7],
             ['name' => 'C1', 'slug' => 'c1', 'sort_order' => 8],
             ['name' => 'C2', 'slug' => 'c2', 'sort_order' => 9],
-        ], Level::query()->get(['name', 'slug', 'sort_order'])->toArray());
+        ], Level::query()->get()->map->only(['name', 'slug', 'sort_order'])->all());
 
         $this->assertSame([
             ['name' => 'General', 'slug' => 'general'],
@@ -42,7 +39,7 @@ class CatalogSeederTest extends TestCase
             ['name' => 'Food', 'slug' => 'food'],
             ['name' => 'Travel', 'slug' => 'travel'],
             ['name' => 'Business', 'slug' => 'business'],
-        ], Topic::all(['name', 'slug'])->toArray());
+        ], Topic::query()->orderBy('id')->get()->map->only(['name', 'slug'])->all());
         $this->assertSame([], User::query()->pluck('email')->all());
     }
 }

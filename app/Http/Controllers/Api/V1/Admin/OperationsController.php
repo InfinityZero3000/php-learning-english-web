@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AlertRule;
+use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\LearningAssistanceResult;
 use App\Models\OperationsAudit;
@@ -177,6 +178,15 @@ class OperationsController extends Controller
         ]);
     }
 
+    /**
+     * Unified audit feed: merges the modern OperationsAudit trail (content
+     * changes, imports, assignment/evidence actions, v1 role changes) with
+     * the legacy AuditLog trail (account lock/unlock, password reset, the
+     * pre-v1 role change) into a single, time-sorted view. The two live in
+     * different stores with different shapes, so they can't be joined with
+     * one query; each is filtered and fetched independently, then merged
+     * and paginated in memory.
+     */
     public function audits(Request $request): JsonResponse
     {
         $this->authorizeOperations($request);
@@ -187,9 +197,13 @@ class OperationsController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $perPage = (int) ($data['per_page'] ?? 20);
-        $page = OperationsAudit::query()->with('actor:id,name,email')
+        $currentPage = (int) ($data['page'] ?? 1);
+        $fetchLimit = $perPage * $currentPage;
+
+        $operationsQuery = OperationsAudit::query()->with('actor:id,name,email')
             ->when($data['action'] ?? null, fn ($query, string $action) => $query->where('action', $action))
             ->when($data['search'] ?? null, fn ($query, string $search) => $query->where(function ($query) use ($search): void {
                 $query->where('action', 'like', "%{$search}%")
@@ -197,21 +211,54 @@ class OperationsController extends Controller
                     ->orWhere('target_id', 'like', "%{$search}%");
             }))
             ->when($data['from'] ?? null, fn ($query, string $from) => $query->where('occurred_at', '>=', "{$from} 00:00:00"))
-            ->when($data['to'] ?? null, fn ($query, string $to) => $query->where('occurred_at', '<=', "{$to} 23:59:59"))
-            ->latest('occurred_at')->paginate($perPage);
+            ->when($data['to'] ?? null, fn ($query, string $to) => $query->where('occurred_at', '<=', "{$to} 23:59:59"));
 
-        return ApiResponse::success(collect($page->items())
+        $legacyQuery = AuditLog::query()
+            ->when($data['action'] ?? null, fn ($query, string $action) => $query->where('action', $action))
+            ->when($data['search'] ?? null, fn ($query, string $search) => $query->where(function ($query) use ($search): void {
+                $query->where('action', 'like', "%{$search}%")
+                    ->orWhere('resource', 'like', "%{$search}%")
+                    ->orWhere('detail', 'like', "%{$search}%");
+            }))
+            ->when($data['from'] ?? null, fn ($query, string $from) => $query->where('created_at', '>=', "{$from} 00:00:00"))
+            ->when($data['to'] ?? null, fn ($query, string $to) => $query->where('created_at', '<=', "{$to} 23:59:59"));
+
+        $total = (clone $operationsQuery)->count() + (clone $legacyQuery)->count();
+
+        $operations = (clone $operationsQuery)->latest('occurred_at')->limit($fetchLimit)->get()
             ->map(fn (OperationsAudit $audit) => [
                 'type' => 'audit_event',
-                'id' => $audit->id,
+                'id' => 'operations-'.$audit->id,
+                'source' => 'operations',
                 'action' => $audit->action,
                 'target_type' => $audit->target_type,
                 'target_id' => $audit->target_id,
                 'actor' => $audit->actor ? $audit->actor->only(['id', 'name', 'email']) : null,
-                'occurred_at' => $audit->occurred_at?->toISOString(),
-            ]), meta: [
-                'page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(),
+                'occurred_at' => $audit->occurred_at,
             ]);
+
+        $legacy = (clone $legacyQuery)->latest('created_at')->limit($fetchLimit)->get()
+            ->map(fn (AuditLog $log) => [
+                'type' => 'audit_event',
+                'id' => 'legacy-'.$log->id,
+                'source' => 'legacy',
+                'action' => $log->action,
+                'target_type' => $log->resource,
+                'target_id' => null,
+                'actor' => $log->actor_email ? ['id' => $log->actor_id, 'name' => null, 'email' => $log->actor_email] : null,
+                'occurred_at' => $log->created_at,
+            ]);
+
+        $items = $operations->concat($legacy)
+            ->sortByDesc(fn (array $item) => $item['occurred_at']?->getTimestamp() ?? 0)
+            ->values()
+            ->forPage($currentPage, $perPage)
+            ->map(fn (array $item) => [...$item, 'occurred_at' => $item['occurred_at']?->toISOString()])
+            ->values();
+
+        return ApiResponse::success($items, meta: [
+            'page' => $currentPage, 'per_page' => $perPage, 'total' => $total,
+        ]);
     }
 
     private function authorizeOperations(Request $request): void

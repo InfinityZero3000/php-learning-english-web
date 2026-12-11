@@ -3,13 +3,10 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ProfileApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_authenticated_user_can_update_profile_password_and_delete_account(): void
     {
         $user = User::factory()->create(['password' => 'password']);

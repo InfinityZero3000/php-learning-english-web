@@ -2,14 +2,12 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class VocabularyQuizSession extends Model
+class VocabularyQuizSession extends MongoDocument
 {
     protected $fillable = ['user_id', 'quiz_type', 'word_ids', 'answers', 'correct_count', 'incorrect_count', 'status', 'completed_at'];
 
     protected function casts(): array
     {
-        return ['word_ids' => 'array', 'answers' => 'array', 'completed_at' => 'datetime'];
+        return ['completed_at' => 'datetime'];
     }
 }

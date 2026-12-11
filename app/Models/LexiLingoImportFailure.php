@@ -2,9 +2,7 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
-
-class LexiLingoImportFailure extends Model
+class LexiLingoImportFailure extends MongoDocument
 {
     protected $table = 'lexilingo_import_failures';
 

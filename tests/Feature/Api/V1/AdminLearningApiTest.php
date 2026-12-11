@@ -4,14 +4,11 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AdminLearningApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_learning_aggregates_require_google_admin_and_never_expose_learners(): void
     {
         $this->seed();
@@ -86,6 +83,44 @@ class AdminLearningApiTest extends TestCase
         $this->assertStringContainsString('period,course_id,course_title,enrollments,started,completed,completion_rate,average_score', $csv);
         $this->assertStringContainsString("'=IMPORTXML", $csv);
         $this->assertStringNotContainsString("\t=IMPORTXML", $csv);
+    }
+
+    public function test_aggregates_group_by_course_and_date_without_sql_joins(): void
+    {
+        $this->seed();
+        $admin = $this->user('admin');
+        $learner = $this->user('learner');
+        $course = DB::table('courses')->first();
+        $lesson = DB::table('lessons')->where('course_id', $course->id)->first();
+        $quiz = DB::table('quizzes')->where('lesson_id', $lesson->id)->first();
+        foreach ([70, 90] as $score) {
+            DB::table('attempts')->insert([
+                'user_id' => $learner->id, 'quiz_id' => $quiz->id, 'score' => $score,
+                'started_at' => now(), 'completed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('progress')->insert([
+            'user_id' => $learner->id, 'lesson_id' => $lesson->id, 'completed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('learning_events')->insert([
+            ['user_id' => $learner->id, 'event_type' => 'answer', 'occurred_at' => now(), 'is_correct' => true, 'duration_ms' => 100, 'request_id' => 'a'],
+            ['user_id' => $learner->id, 'event_type' => 'answer', 'occurred_at' => now(), 'is_correct' => false, 'duration_ms' => 300, 'request_id' => 'b'],
+        ]);
+
+        $this->actingAs($admin)->getJson('/api/v1/admin/learning/quizzes')->assertOk()
+            ->assertJsonPath('data.attempts', 2)
+            ->assertJsonPath('data.by_course.0.course_id', $course->_id ?? $course->id)
+            ->assertJsonPath('data.by_course.0.average_score', 80)
+            ->assertJsonPath('data.by_date.0.date', now('UTC')->toDateString())
+            ->assertJsonPath('data.by_date.0.count', 2);
+        $this->getJson('/api/v1/admin/learning/progress')->assertOk()
+            ->assertJsonPath('data.completed_lessons', 1)
+            ->assertJsonPath('data.by_course.0.completed_lessons', 1);
+        $this->getJson('/api/v1/admin/learning/overview')->assertOk()
+            ->assertJsonPath('data.correct_rate', 50)->assertJsonPath('data.average_duration_ms', 200)
+            ->assertJsonPath('data.average_score', 80);
+        $this->getJson('/api/v1/admin/learning/fsrs')->assertOk()->assertJsonPath('data.reviews', 0);
+        $this->assertStringContainsString((string) 2, $this->get('/api/v1/admin/learning/reports.csv')->streamedContent());
     }
 
     private function user(string $role): User

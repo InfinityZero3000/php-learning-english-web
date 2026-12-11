@@ -24,8 +24,7 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["@tabler/icons-react"],
     turbopackFileSystemCacheForDev: false,
     turbopackSourceMaps: false,
-    turbopackInputSourceMaps: false,
-    turbopackMemoryLimit: 512 * 1024 * 1024
+    turbopackInputSourceMaps: false
   },
   async rewrites() {
     return [

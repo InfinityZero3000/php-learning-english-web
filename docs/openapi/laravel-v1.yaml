@@ -934,6 +934,36 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "419": { $ref: "#/components/responses/CsrfError" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/admin/users/{user}/lock:
+    put:
+      summary: Lock a user account and invalidate its active sessions
+      operationId: lockAdminUser
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+        - { $ref: "#/components/parameters/RequestId" }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "419": { $ref: "#/components/responses/CsrfError" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/admin/users/{user}/unlock:
+    put:
+      summary: Unlock a previously locked user account
+      operationId: unlockAdminUser
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/UserId" }
+        - { $ref: "#/components/parameters/RequestId" }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "419": { $ref: "#/components/responses/CsrfError" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /api/v1/admin/operations/teacher-assignments:
     get:
       summary: List teacher-to-learner scope assignments
@@ -1007,6 +1037,54 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "419": { $ref: "#/components/responses/CsrfError" }
+  /api/v1/vocabulary/search:
+    get:
+      summary: Search vocabulary (Elasticsearch fuzzy, MongoDB fallback)
+      operationId: vocabularySearch
+      security: []
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+        - { in: query, name: limit, required: false, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { in: query, name: page, required: false, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: topic_id, required: false, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: lesson_id, required: false, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: part_of_speech, required: false, schema: { type: string, maxLength: 30 } }
+        - { in: query, name: difficulty_level, required: false, schema: { type: string, maxLength: 30 } }
+        - { in: query, name: tags, required: false, schema: { type: string, maxLength: 50 } }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/vocabulary/suggest:
+    get:
+      summary: Autocomplete vocabulary suggestions (Elasticsearch edge-ngram)
+      operationId: vocabularySuggest
+      security: []
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string, minLength: 1, maxLength: 50 } }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/leaderboard:
+    get:
+      summary: Weekly leaderboard (Redis sorted set)
+      operationId: leaderboard
+      security: [{ session: [] }]
+      parameters:
+        - { in: query, name: limit, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /api/v1/lessons/{lesson}/path:
+    get:
+      summary: Prerequisite chain and related vocabulary (Neo4j graph)
+      operationId: lessonPath
+      security: [{ session: [] }]
+      parameters:
+        - { in: path, name: lesson, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/vocabulary/{vocabulary}:
     get:
       summary: Read vocabulary vocabulary

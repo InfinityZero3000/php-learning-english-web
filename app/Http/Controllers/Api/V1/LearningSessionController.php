@@ -93,6 +93,13 @@ class LearningSessionController extends Controller
                     ? (int) substr($data['activity_id'], 11) : 0;
                 $vocabulary = Vocabulary::query()->whereKey($vocabularyId)->where('lesson_id', $session->lesson_id)->firstOrFail();
                 $correct = mb_strtolower(trim($data['answer'])) === mb_strtolower(trim($vocabulary->meaning));
+                // Ghi UserVocabulary và LearningEvent trong cùng transaction MongoDB (request_id unique giữ idempotency).
+                if (($session->summary['vocabulary_id'] ?? null) === null) {
+                    UserVocabulary::firstOrCreate(
+                        ['user_id' => $request->user()->id, 'vocabulary_id' => $vocabulary->id],
+                        ['due_at' => now('UTC')],
+                    );
+                }
                 $event = LearningEvent::create([
                     'learning_session_id' => $session->id,
                     'user_id' => $request->user()->id,
@@ -110,12 +117,6 @@ class LearningSessionController extends Controller
                     ],
                 ]);
                 $created = true;
-                if (($session->summary['vocabulary_id'] ?? null) === null) {
-                    UserVocabulary::firstOrCreate(
-                        ['user_id' => $request->user()->id, 'vocabulary_id' => $vocabulary->id],
-                        ['due_at' => now('UTC')],
-                    );
-                }
 
                 return $event;
             });

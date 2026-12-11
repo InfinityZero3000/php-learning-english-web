@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Exceptions\DeleteRestrictedException;
 use App\Http\Controllers\Controller;
 use App\Models\OperationsAudit;
 use App\Models\Role;
@@ -100,16 +101,85 @@ class UserController extends Controller
                 $locked = User::query()->lockForUpdate()->findOrFail($user->id);
                 $before = $this->user($locked->load('role:id,name,slug'));
                 TeacherAssignment::query()->where('teacher_id', $locked->id)->orWhere('learner_id', $locked->id)->delete();
-                $locked->delete();
+                try {
+                    $locked->delete(); // luật cascade/restrict/nullify: User::deleteRules()
+                } catch (DeleteRestrictedException) {
+                    throw ValidationException::withMessages([
+                        'user' => 'Không thể xóa: tài khoản vẫn còn dữ liệu liên kết (phân công giám sát, ghi chú, lịch sử thao tác...).',
+                    ]);
+                }
                 $this->audit($request, 'user.deleted', 'user', $user->id, $fingerprint, $before, null);
             });
         } catch (QueryException $exception) {
-            throw ValidationException::withMessages([
-                'user' => 'Không thể xóa: tài khoản vẫn còn dữ liệu liên kết (phân công giám sát, ghi chú, lịch sử thao tác...).',
-            ]);
+            if (! $this->replay($request, 'user.deleted', $fingerprint)) {
+                throw $exception;
+            }
         }
 
         return response()->json(null, 204);
+    }
+
+    public function lock(Request $request, User $user, RecentGoogleAdmin $recentGoogle): JsonResponse
+    {
+        Gate::authorize('manage', User::class);
+        $recentGoogle->require($request);
+
+        if ($user->is($request->user())) {
+            throw ValidationException::withMessages(['user' => 'Không thể tự khóa tài khoản của chính mình.']);
+        }
+
+        $fingerprint = $this->fingerprint([$user->id, 'lock']);
+        if ($audit = $this->replay($request, 'user.locked', $fingerprint)) {
+            return ApiResponse::success($this->user(User::with('role:id,name,slug')->findOrFail($audit->target_id)));
+        }
+
+        $target = DB::transaction(function () use ($request, $user, $fingerprint): User {
+            $adminRoleId = Role::query()->where('slug', 'admin')->lockForUpdate()->value('id');
+            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+
+            if ($locked->locked_at === null) {
+                if ((int) $locked->role_id === (int) $adminRoleId) {
+                    $remainingActiveAdmins = User::where('role_id', $adminRoleId)
+                        ->whereNull('locked_at')->where('id', '!=', $locked->id)->count();
+                    if ($remainingActiveAdmins === 0) {
+                        throw ValidationException::withMessages(['user' => 'Không thể khóa quản trị viên đang hoạt động cuối cùng.']);
+                    }
+                }
+                $before = $this->user($locked->load('role:id,name,slug'));
+                $locked->forceFill(['locked_at' => now('UTC')])->save();
+                DB::table('sessions')->where('user_id', $locked->id)->delete();
+                $this->audit($request, 'user.locked', 'user', $locked->id, $fingerprint, $before, $this->user($locked->load('role:id,name,slug')));
+            }
+
+            return $locked;
+        });
+
+        return ApiResponse::success($this->user($target->fresh('role')));
+    }
+
+    public function unlock(Request $request, User $user, RecentGoogleAdmin $recentGoogle): JsonResponse
+    {
+        Gate::authorize('manage', User::class);
+        $recentGoogle->require($request);
+
+        $fingerprint = $this->fingerprint([$user->id, 'unlock']);
+        if ($audit = $this->replay($request, 'user.unlocked', $fingerprint)) {
+            return ApiResponse::success($this->user(User::with('role:id,name,slug')->findOrFail($audit->target_id)));
+        }
+
+        $target = DB::transaction(function () use ($request, $user, $fingerprint): User {
+            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+
+            if ($locked->locked_at !== null) {
+                $before = $this->user($locked->load('role:id,name,slug'));
+                $locked->forceFill(['locked_at' => null])->save();
+                $this->audit($request, 'user.unlocked', 'user', $locked->id, $fingerprint, $before, $this->user($locked->load('role:id,name,slug')));
+            }
+
+            return $locked;
+        });
+
+        return ApiResponse::success($this->user($target->fresh('role')));
     }
 
     public function roles(Request $request): JsonResponse
@@ -280,6 +350,7 @@ class UserController extends Controller
             'type' => 'user', 'id' => $user->id, 'name' => $user->name, 'email' => $user->email,
             'email_verified_at' => $user->email_verified_at?->toISOString(),
             'role' => $user->role?->slug, 'created_at' => $user->created_at?->toISOString(),
+            'locked' => $user->locked_at !== null,
         ];
     }
 

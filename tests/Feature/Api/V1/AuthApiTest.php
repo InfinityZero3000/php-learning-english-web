@@ -5,15 +5,12 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Auth\Notifications\VerifyEmail;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class AuthApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_registration_and_verified_login_use_session_auth(): void
     {
         $this->seed();

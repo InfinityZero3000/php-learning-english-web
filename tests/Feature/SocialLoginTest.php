@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\User as SocialUser;
 use Mockery;
@@ -12,8 +11,6 @@ use Tests\TestCase;
 
 class SocialLoginTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_google_callback_creates_a_verified_learner_session(): void
     {
         config(['app.frontend_url' => 'https://learner.test']);
@@ -68,5 +65,22 @@ class SocialLoginTest extends TestCase
         $failing->shouldReceive('user')->once()->andThrow(new \RuntimeException('provider secret text'));
         Socialite::shouldReceive('driver')->with('facebook')->once()->andReturn($failing);
         $this->get('/auth/facebook/callback')->assertRedirect('https://learner.test/login?error=oauth_failed');
+    }
+
+    public function test_social_login_never_signs_into_teacher_or_locked_accounts(): void
+    {
+        config(['app.frontend_url' => 'https://learner.test']);
+        $this->seed();
+        $teacher = User::factory()->create(['role_id' => Role::where('slug', 'teacher')->value('id')]);
+        $locked = User::factory()->create(['role_id' => Role::where('slug', 'learner')->value('id'), 'locked_at' => now()]);
+
+        foreach ([$teacher, $locked] as $user) {
+            $provider = Mockery::mock();
+            $provider->shouldReceive('user')->once()->andReturn((new SocialUser)->map(['name' => 'X', 'email' => $user->email]));
+            Socialite::shouldReceive('driver')->with('facebook')->once()->andReturn($provider);
+
+            $this->get('/auth/facebook/callback')->assertRedirect('https://learner.test/login?error=oauth_failed');
+            $this->assertGuest();
+        }
     }
 }

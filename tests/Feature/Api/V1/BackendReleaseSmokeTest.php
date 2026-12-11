@@ -8,14 +8,11 @@ use App\Models\Level;
 use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class BackendReleaseSmokeTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_unauthenticated_guests_receive_401_on_all_protected_endpoints(): void
     {
         $this->seed();

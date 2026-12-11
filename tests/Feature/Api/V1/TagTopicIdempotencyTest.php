@@ -4,13 +4,10 @@ namespace Tests\Feature\Api\V1;
 
 use App\Models\Topic;
 use App\Services\Import\TagTopicImporter;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class TagTopicIdempotencyTest extends TestCase
 {
-    use RefreshDatabase;
-
     private TagTopicImporter $importer;
 
     protected function setUp(): void

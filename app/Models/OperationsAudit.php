@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class OperationsAudit extends Model
+class OperationsAudit extends MongoDocument
 {
+    // MongoDB: audit nghiệp vụ append-only; before/after_state là document lồng nhau.
+    protected $collection = 'operations_audits';
+
     public const UPDATED_AT = null;
 
     protected $fillable = [
@@ -17,9 +19,6 @@ class OperationsAudit extends Model
     protected function casts(): array
     {
         return [
-            'context' => 'array',
-            'before_state' => 'array',
-            'after_state' => 'array',
             'occurred_at' => 'datetime',
         ];
     }

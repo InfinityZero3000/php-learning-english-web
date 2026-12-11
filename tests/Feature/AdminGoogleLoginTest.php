@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -15,8 +14,6 @@ use Tests\TestCase;
 
 class AdminGoogleLoginTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_whitelisted_google_email_gets_identity_bound_super_admin_session(): void
     {
         $this->seed();

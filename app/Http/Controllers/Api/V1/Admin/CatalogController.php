@@ -293,8 +293,9 @@ class CatalogController extends Controller
 
         $dependencies = DB::transaction(function () use ($course): ?array {
             $locked = Course::query()->lockForUpdate()->findOrFail($course->id);
-            $lessonIds = $locked->lessons()->select('id');
-            $quizIds = DB::table('quizzes')->whereIn('lesson_id', $lessonIds)->select('id');
+            // Mongo has no subqueries: materialise the id lists.
+            $lessonIds = $locked->lessons()->pluck('id')->all();
+            $quizIds = DB::table('quizzes')->whereIn('lesson_id', $lessonIds)->pluck('id')->all();
             $counts = [
                 'enrollments' => DB::table('enrollments')->where('course_id', $locked->id)->count(),
                 'progress' => DB::table('progress')->whereIn('lesson_id', $lessonIds)->count(),

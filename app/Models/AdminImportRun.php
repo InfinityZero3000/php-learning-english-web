@@ -2,11 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class AdminImportRun extends Model
+class AdminImportRun extends MongoDocument
 {
     protected $fillable = [
         'request_id', 'entity', 'payload_fingerprint', 'actor_id', 'status',

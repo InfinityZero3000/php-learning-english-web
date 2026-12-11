@@ -7,7 +7,6 @@ use App\Models\LearningSession;
 use App\Models\Lesson;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -15,8 +14,6 @@ use Tests\TestCase;
 
 class AiProxyTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -219,7 +216,7 @@ class AiProxyTest extends TestCase
             'event_type' => 'pronunciation',
             'pronunciation_score' => 82,
             'request_id' => 'd91fd697-283d-473d-ab63-32e72b4ba1ac',
-        ]);
+        ], 'mongodb');
     }
 
     public function test_speech_to_text_success_passes_through_upstream_response(): void

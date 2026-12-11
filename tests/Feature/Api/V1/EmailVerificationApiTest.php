@@ -3,14 +3,11 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class EmailVerificationApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_signed_verification_marks_user_verified_and_redirects_to_frontend(): void
     {
         config(['app.frontend_url' => 'https://frontend.example']);

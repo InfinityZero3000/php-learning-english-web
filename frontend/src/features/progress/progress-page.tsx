@@ -11,6 +11,7 @@ import {
   IconSparkles,
   IconTargetArrow,
   IconTrophy,
+  IconUsers,
 } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { AppShellLoading } from "@/components/layout/app-shell";
@@ -18,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { api, type SupervisedDashboard } from "@/lib/api";
+import { api, type SupervisedDashboard, type WeeklyLeaderboard } from "@/lib/api";
 
 const stateLabels = {
   new: "Thẻ mới",
@@ -36,6 +37,7 @@ const stateColors = {
 
 export function ProgressPage() {
   const [dashboard, setDashboard] = useState<SupervisedDashboard>();
+  const [leaderboard, setLeaderboard] = useState<WeeklyLeaderboard>();
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
 
@@ -43,7 +45,12 @@ export function ProgressPage() {
     setState("loading");
     setMessage("");
     try {
-      setDashboard(await api.supervisedDashboard());
+      const [nextDashboard, nextLeaderboard] = await Promise.all([
+        api.supervisedDashboard(),
+        typeof api.leaderboard === "function" ? api.leaderboard(5).catch(() => undefined) : Promise.resolve(undefined),
+      ]);
+      setDashboard(nextDashboard);
+      setLeaderboard(nextLeaderboard);
       setState("ready");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Không thể tải tiến độ học.");
@@ -212,6 +219,38 @@ export function ProgressPage() {
         {dashboard.listening.recent.length === 0 && <p className="text-sm text-muted-foreground">Chưa có bài luyện nghe.</p>}
       </ActivityPanel>
     </section>
+
+    {leaderboard ? (
+      <section aria-labelledby="leaderboard-title">
+        <Card className="p-6 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="font-bold uppercase tracking-wider text-primary">Weekly leaderboard · {leaderboard.week}</p>
+              <h3 id="leaderboard-title" className="mt-1 font-display text-2xl font-bold">Bảng xếp hạng tuần</h3>
+            </div>
+            <div className="inline-flex items-center gap-2 rounded-2xl bg-accent px-4 py-2 text-sm font-bold text-primary">
+              <IconUsers className="h-5 w-5" />
+              <span>{leaderboard.daily_active_users} người học hôm nay</span>
+            </div>
+          </div>
+          {leaderboard.top.length > 0 ? (
+            <ol aria-label="Top người học trong tuần" className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {leaderboard.top.map((entry) => (
+                <li key={entry.user_id} className="flex items-center justify-between gap-3 rounded-2xl border-2 border-border bg-muted/40 p-4">
+                  <div className="min-w-0">
+                    <span className="text-xs font-black uppercase tracking-wider text-primary">#{entry.rank}</span>
+                    <p className="truncate font-display text-base font-bold">{entry.name || `Learner #${entry.user_id}`}</p>
+                  </div>
+                  <span className="font-display text-xl font-bold tabular-nums text-primary">{entry.score}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-4 text-sm text-muted-foreground">Chưa có điểm xếp hạng trong tuần này.</p>
+          )}
+        </Card>
+      </section>
+    ) : null}
   </div>;
 }
 

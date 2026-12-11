@@ -7,7 +7,6 @@ use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\LearningEvent;
 use App\Models\LearningSession;
-use App\Models\Progress;
 use App\Models\SupervisionAlert;
 use App\Models\User;
 use App\Models\UserVocabulary;
@@ -18,7 +17,10 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class LearningSessionService
 {
-    public function __construct(private readonly CourseLearningPath $paths) {}
+    public function __construct(
+        private readonly CourseLearningPath $paths,
+        private readonly ProgressService $progress,
+    ) {}
 
     public function plan(User $user): array
     {
@@ -87,7 +89,7 @@ class LearningSessionService
                         return $this->replay($replay, $user, 'session_started', $fingerprint);
                     }
                     if ($existing = LearningSession::query()->where('user_id', $user->id)->where('status', 'active')
-                        ->where('summary->assignment_id', $assignment->id)->latest()->first()) {
+                        ->where('summary.assignment_id', $assignment->id)->latest()->first()) {
                         $this->bindSession($existing, $user, $requestId, $fingerprint);
 
                         return $existing;
@@ -175,7 +177,7 @@ class LearningSessionService
     {
         $this->ownedActive($user, $session);
         $assignedVocabularyId = $session->summary['vocabulary_id'] ?? null;
-        $answeredIds = $session->events()->where('event_type', 'answer')->get('metadata')
+        $answeredIds = $session->events()->where('event_type', 'answer')->get(['metadata'])
             ->pluck('metadata')->map(fn ($metadata) => data_get($metadata, 'vocabulary_id'))
             ->filter()->unique()->values();
         $vocabulary = $session->lesson->vocabularies()
@@ -226,7 +228,7 @@ class LearningSessionService
                 $expectedVocabularyIds = $practiceOnly
                     ? collect([$session->summary['vocabulary_id']])
                     : $session->lesson->vocabularies()->pluck('id');
-                $answeredVocabularyIds = $session->events()->where('event_type', 'answer')->get('metadata')
+                $answeredVocabularyIds = $session->events()->where('event_type', 'answer')->get(['metadata'])
                     ->pluck('metadata')->map(fn ($metadata) => data_get($metadata, 'vocabulary_id'))
                     ->filter()->unique();
                 if ($expectedVocabularyIds->diff($answeredVocabularyIds)->isNotEmpty()) {
@@ -234,10 +236,7 @@ class LearningSessionService
                 }
                 $activityCount = $answeredVocabularyIds->count();
                 if (! $practiceOnly) {
-                    Progress::updateOrCreate(
-                        ['user_id' => $user->id, 'lesson_id' => $session->lesson_id],
-                        ['completed_at' => now('UTC')],
-                    );
+                    $this->progress->markActivityCompleted($user, $session->lesson, 'vocabulary');
                 }
                 if ($assignmentId) {
                     Assignment::query()->whereKey($assignmentId)->where('learner_id', $user->id)->update([
@@ -277,29 +276,19 @@ class LearningSessionService
         }
     }
 
+    /** Always runs inside start()'s transaction; a duplicate request_id aborts it and start() replays outside. */
     private function createSession(User $user, array $attributes, string $requestId, string $fingerprint): LearningSession
     {
-        try {
-            return DB::transaction(function () use ($user, $attributes, $requestId, $fingerprint): LearningSession {
-                $session = LearningSession::create([
-                    ...$attributes, 'user_id' => $user->id, 'status' => 'active', 'started_at' => now('UTC'),
-                ]);
-                LearningEvent::create([
-                    'learning_session_id' => $session->id, 'user_id' => $user->id,
-                    'event_type' => 'session_started', 'request_id' => $requestId, 'occurred_at' => now('UTC'),
-                    'metadata' => ['idempotency_fingerprint' => $fingerprint],
-                ]);
+        $session = LearningSession::create([
+            ...$attributes, 'user_id' => $user->id, 'status' => 'active', 'started_at' => now('UTC'),
+        ]);
+        LearningEvent::create([
+            'learning_session_id' => $session->id, 'user_id' => $user->id,
+            'event_type' => 'session_started', 'request_id' => $requestId, 'occurred_at' => now('UTC'),
+            'metadata' => ['idempotency_fingerprint' => $fingerprint],
+        ]);
 
-                return $session;
-            });
-        } catch (QueryException $exception) {
-            $replay = LearningEvent::query()->where('request_id', $requestId)->first();
-            if (! $replay) {
-                throw $exception;
-            }
-
-            return $this->replay($replay, $user, 'session_started', $fingerprint);
-        }
+        return $session;
     }
 
     private function bindSession(LearningSession $session, User $user, string $requestId, string $fingerprint): void

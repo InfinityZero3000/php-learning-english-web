@@ -13,13 +13,10 @@ use App\Models\User;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ProgressApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $user;
 
     private int $lesson1Id;
@@ -59,14 +56,28 @@ class ProgressApiTest extends TestCase
         $this->actingAs($this->user);
         $this->eligibleSession();
 
+        // dong-vat-hoang-da has a published quiz and no vocabulary, so finishing only the
+        // vocabulary half leaves the lesson in progress until the quiz is passed too.
         $this->postJson("/api/v1/progress/lesson/{$this->lesson1Id}/complete")
             ->assertOk()
-            ->assertJsonPath('data.status', 'completed');
+            ->assertJsonPath('data.status', 'in_progress');
 
         $this->assertDatabaseHas('progress', [
             'user_id' => $this->user->id,
             'lesson_id' => $this->lesson1Id,
+            'completed_at' => null,
         ]);
+
+        Attempt::create([
+            'user_id' => $this->user->id,
+            'quiz_id' => $this->quiz1Id,
+            'score' => 80,
+            'started_at' => now(),
+            'completed_at' => now(),
+        ]);
+
+        $this->assertDatabaseHas('progress', ['user_id' => $this->user->id, 'lesson_id' => $this->lesson1Id]);
+        $this->assertNotNull(Progress::where('user_id', $this->user->id)->where('lesson_id', $this->lesson1Id)->value('completed_at'));
     }
 
     public function test_mark_completed_is_idempotent(): void

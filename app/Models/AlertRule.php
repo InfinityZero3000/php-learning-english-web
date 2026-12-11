@@ -2,11 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class AlertRule extends Model
+class AlertRule extends MongoDocument
 {
     protected $fillable = [
         'rule_key', 'version', 'enabled', 'parameters', 'created_by', 'activated_at',
@@ -16,7 +15,6 @@ class AlertRule extends Model
     {
         return [
             'enabled' => 'boolean',
-            'parameters' => 'array',
             'activated_at' => 'datetime',
         ];
     }

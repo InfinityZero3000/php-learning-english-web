@@ -6,14 +6,11 @@ use App\Models\Bookmark;
 use App\Models\Topic;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 class VocabularyApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_vocabulary_api_reads_local_persisted_data(): void
     {
         Vocabulary::create([

@@ -2,14 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\CascadesDeletes;
 use App\Models\Concerns\HasCatalogOwnership;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class Unit extends Model
+class Unit extends MongoDocument
 {
-    use HasCatalogOwnership;
+    use CascadesDeletes, HasCatalogOwnership;
+
+    /** Giá trị mặc định của cột SQL cũ (Mongo không có column default). */
+    protected $attributes = ['status' => 'draft', 'sort_order' => 0];
 
     protected $fillable = [
         'course_id', 'source_system', 'external_id', 'source_fingerprint',
@@ -36,5 +39,12 @@ class Unit extends Model
     public function lessons(): HasMany
     {
         return $this->hasMany(Lesson::class);
+    }
+
+    protected function deleteRules(): array
+    {
+        return [
+            'nullify' => [[Lesson::class, 'unit_id']],
+        ];
     }
 }

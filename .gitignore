@@ -24,8 +24,14 @@
 /storage/*.key
 /storage/pail
 /vendor
+# Tài liệu đồ án NoSQL (SRS, báo cáo, PLAN, SCHEMA, ảnh): chỉ giữ trên máy, không commit.
+# Script/truy vấn chạy được nằm ở scripts/nosql/. KHÔNG ignore docs/openapi: schema ở đó được app, CI và Docker dùng.
+/docs/nosql/
 _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
 docs/api_*
+backups/
+exports/
+.claude/

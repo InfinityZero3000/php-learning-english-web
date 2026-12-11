@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { IconSearch } from "@tabler/icons-react";
-import { api, type CatalogTopic, type VocabularyItem } from "@/lib/api";
+import { IconSearch, IconSparkles } from "@tabler/icons-react";
+import { api, type CatalogTopic, type VocabularyItem, type VocabularySuggestion } from "@/lib/api";
 import { AppShellLoading } from "@/components/layout/app-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -23,7 +24,11 @@ export function VocabularyPage() {
   const page = positive(params.get("page"));
   const [words, setWords] = useState<VocabularyItem[]>([]); const [topics, setTopics] = useState<CatalogTopic[]>([]);
   const [search, setSearch] = useState(query); const [lastPage, setLastPage] = useState(1);
+  const [searchSource, setSearchSource] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<VocabularySuggestion[]>([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading"); const [message, setMessage] = useState(""); const [playing, setPlaying] = useState<number>(); const [detail, setDetail] = useState<VocabularyItem>(); const [savingId, setSavingId] = useState<number>();
+  const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const updateQuery = useCallback((changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params.toString());
@@ -35,13 +40,48 @@ export function VocabularyPage() {
     setState("loading"); setMessage("");
     try {
       const requested = optionalPositive(params.get("word"));
-      const [response, availableTopics, requestedWord] = await Promise.all([api.vocabulary({ search: query, page, perPage: 24, topicId, saved: view === "saved" }), api.catalogTopics(), requested ? api.vocabularyItem(requested) : Promise.resolve(undefined)]);
-      setWords(response.data); setLastPage(response.meta.last_page); setTopics(availableTopics);
+      const trimmed = query.trim();
+      const useFullText = view === "all" && trimmed.length > 0 && typeof api.vocabularySearch === "function";
+      const [availableTopics, requestedWord] = await Promise.all([
+        api.catalogTopics(),
+        requested ? api.vocabularyItem(requested) : Promise.resolve(undefined),
+      ]);
+      if (useFullText) {
+        const searchRes = await api.vocabularySearch({ q: trimmed, page, limit: 24, topicId });
+        setWords(searchRes.data);
+        setLastPage(Math.max(1, Math.ceil(searchRes.meta.total / Math.max(1, searchRes.meta.limit))));
+        setSearchSource(searchRes.meta.source || null);
+      } else {
+        const response = await api.vocabulary({ search: query, page, perPage: 24, topicId, saved: view === "saved" });
+        setWords(response.data);
+        setLastPage(response.meta.last_page);
+        setSearchSource(null);
+      }
+      setTopics(availableTopics);
       setDetail(requestedWord);
       setState("ready");
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : "Không thể tải từ vựng."); setState("error"); }
   }, [page, params, query, topicId, view]);
   useEffect(() => { setSearch(query); void load(); }, [load, query]);
+
+  useEffect(() => {
+    if (suggestTimer.current) clearTimeout(suggestTimer.current);
+    const trimmed = search.trim();
+    if (!suggestOpen || trimmed.length < 2 || typeof api.vocabularySuggest !== "function") {
+      setSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    suggestTimer.current = setTimeout(() => {
+      api.vocabularySuggest(trimmed)
+        .then((items) => { if (!cancelled) setSuggestions(items); })
+        .catch(() => { if (!cancelled) setSuggestions([]); });
+    }, 180);
+    return () => {
+      cancelled = true;
+      if (suggestTimer.current) clearTimeout(suggestTimer.current);
+    };
+  }, [search, suggestOpen]);
 
   async function speak(item: VocabularyItem) {
     setPlaying(item.id); setMessage(""); let source = item.audio_url ?? item.external_audio_url; let generated = false;
@@ -60,7 +100,72 @@ export function VocabularyPage() {
   if (state === "error") return <Card className="mx-auto max-w-2xl p-10 text-center"><p role="alert" className="font-bold">{message}</p><Button className="mt-5" onClick={load}>Thử lại</Button></Card>;
 
   return <div className="space-y-6">
-    <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="font-bold uppercase tracking-wider text-primary">LexiLingo catalog</p><h2 className="font-display text-3xl font-bold">Từ vựng</h2><p className="mt-1 text-muted-foreground">Tìm, nghe phát âm và lưu từ cần ôn.</p></div><form className="flex w-full max-w-md gap-2" onSubmit={(event) => { event.preventDefault(); updateQuery({ search: search.trim() || null, page: null }); }}><label className="relative flex-1"><span className="sr-only">Tìm từ vựng</span><IconSearch className="absolute left-3 top-3 h-5 w-5 text-muted-foreground" /><Input className="pl-10" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo từ tiếng Anh" /></label><Button type="submit">Tìm</Button></form></header>
+    <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+      <div>
+        <p className="font-bold uppercase tracking-wider text-primary">LexiLingo catalog</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-display text-3xl font-bold">Từ vựng</h2>
+          {searchSource ? (
+            <Badge variant={searchSource === "elasticsearch" ? "success" : "default"}>
+              <IconSparkles className="mr-1 inline h-3.5 w-3.5" />
+              {searchSource === "elasticsearch" ? "Elasticsearch · Tìm kiếm mờ" : "MongoDB · Dự phòng"}
+            </Badge>
+          ) : null}
+        </div>
+        <p className="mt-1 text-muted-foreground">Tìm nhanh kể cả khi gõ sai chính tả, nghe phát âm và lưu từ cần ôn.</p>
+      </div>
+      <form
+        className="relative flex w-full max-w-md gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSuggestOpen(false);
+          updateQuery({ search: search.trim() || null, page: null });
+        }}
+      >
+        <label className="relative flex-1">
+          <span className="sr-only">Tìm từ vựng</span>
+          <IconSearch className="absolute left-3 top-3 h-5 w-5 text-muted-foreground" />
+          <Input
+            className="pl-10"
+            value={search}
+            autoComplete="off"
+            onFocus={() => setSuggestOpen(true)}
+            onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setSuggestOpen(true);
+            }}
+            placeholder="Tìm theo từ tiếng Anh hoặc nghĩa"
+          />
+        </label>
+        <Button type="submit">Tìm</Button>
+        {suggestOpen && suggestions.length > 0 ? (
+          <ul
+            role="listbox"
+            aria-label="Gợi ý từ vựng"
+            className="absolute left-0 right-16 top-12 z-20 max-h-64 overflow-y-auto rounded-xl border-2 border-border bg-card p-1.5 shadow-xl"
+          >
+            {suggestions.map((suggestion) => (
+              <li key={suggestion.id} role="option" aria-selected={false}>
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setSearch(suggestion.word);
+                    setSuggestOpen(false);
+                    updateQuery({ search: suggestion.word, page: null });
+                  }}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-muted"
+                >
+                  <span className="font-display font-bold text-primary">{suggestion.word}</span>
+                  <span className="truncate text-xs font-semibold text-muted-foreground">{suggestion.meaning}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </form>
+    </header>
     <div className="flex flex-col gap-3 rounded-xl border-2 border-border bg-card p-4 sm:flex-row sm:items-end"><div className="flex gap-2" role="group" aria-label="Chế độ xem từ vựng"><Button type="button" variant={view === "all" ? "default" : "outline"} onClick={() => updateQuery({ view: null, page: null })}>Tất cả</Button><Button type="button" variant={view === "saved" ? "default" : "outline"} onClick={() => updateQuery({ view: "saved", page: null })}>Đã lưu</Button></div><label className="block min-w-52 flex-1 text-sm font-bold">Chủ đề<Select value={topicId ? String(topicId) : ""} onChange={(event) => updateQuery({ topic_id: event.target.value || null, page: null })}><option value="">Tất cả chủ đề</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}</Select></label></div>
     {message ? <p aria-live="polite" className="rounded-xl bg-amber-50 p-4 font-bold text-amber-900">{message}</p> : null}
     {words.length ? <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{words.map((item) => <VocabularyCard key={item.id} item={item} isPlaying={playing === item.id} isSaving={savingId === item.id} onBookmark={(word) => void bookmark(word)} onSpeak={(word) => void speak(word)} onOpenDetail={(word) => { setDetail(word); updateQuery({ word: String(word.id) }); }} />)}</section> : <Card className="p-10 text-center font-bold text-muted-foreground">{view === "saved" ? "Bạn chưa lưu từ nào. Hãy quay lại danh mục để bắt đầu." : "Không tìm thấy từ phù hợp."}{view === "saved" ? <Button variant="outline" className="mt-4" onClick={() => updateQuery({ view: null, page: null })}>Xem tất cả từ</Button> : null}</Card>}

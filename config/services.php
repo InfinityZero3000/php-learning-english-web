@@ -60,4 +60,17 @@ return [
         'ai_retry_delay_ms' => (int) env('LEXILINGO_AI_RETRY_DELAY_MS', 200),
         'max_audio_kb' => (int) env('LEXILINGO_MAX_AUDIO_KB', 10240),
     ],
+    'elasticsearch' => [
+        'host' => env('ELASTICSEARCH_HOST', 'http://elasticsearch:9200'),
+    ],
+    'neo4j' => [
+        'uri' => env('NEO4J_URI', 'bolt://neo4j:7687'),
+        'username' => env('NEO4J_USERNAME', 'neo4j'),
+        // Khớp mặc định của compose.yaml (${NEO4J_PASSWORD:-secretpass}); thiếu biến thì không im lặng lỗi auth.
+        'password' => env('NEO4J_PASSWORD', 'secretpass'),
+    ],
+    'nosql' => [
+        // Bật lịch đồng bộ Elasticsearch + Neo4j (compose bật; production không có hai store này nên mặc định tắt).
+        'sync_schedule' => (bool) env('NOSQL_SYNC_SCHEDULE', false),
+    ],
 ];

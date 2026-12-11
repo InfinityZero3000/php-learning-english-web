@@ -5,15 +5,12 @@ namespace Tests\Feature;
 use App\Models\Vocabulary;
 use App\Services\LexiLingoVocabularySync;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PDOException;
 use Tests\TestCase;
 
 class LexiLingoVocabularySyncTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function tearDown(): void
     {
         // The write-failure test below registers a model event listener to

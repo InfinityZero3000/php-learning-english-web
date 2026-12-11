@@ -17,7 +17,8 @@ class PromoteSuperAdmin extends Command
     public function handle(): int
     {
         $email = strtolower(trim((string) $this->argument('email')));
-        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+        // Case-insensitive exact match (SQL used LOWER(email) = ?).
+        $user = User::query()->whereRaw(['email' => ['$regex' => '^'.preg_quote($email, '/').'$', '$options' => 'i']])->first();
 
         if (! $user) {
             $this->error('User not found.');

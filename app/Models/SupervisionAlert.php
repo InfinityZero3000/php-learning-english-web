@@ -2,11 +2,10 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class SupervisionAlert extends Model
+class SupervisionAlert extends MongoDocument
 {
     protected $fillable = [
         'learner_id', 'alert_rule_id', 'rule_key', 'rule_version', 'fingerprint',
@@ -18,7 +17,6 @@ class SupervisionAlert extends Model
     protected function casts(): array
     {
         return [
-            'evidence' => 'array',
             'detected_at' => 'datetime',
             'resolved_at' => 'datetime',
         ];

@@ -12,13 +12,16 @@ class CatalogSeeder extends Seeder
 {
     public function run(): void
     {
-        Role::upsert([
+        // updateOrCreate (không dùng upsert) để mỗi document nhận id nguyên tăng dần từ MongoDocument::nextId.
+        foreach ([
             ['name' => 'Admin',       'slug' => 'admin'],
             ['name' => 'Learner',     'slug' => 'learner'],
             ['name' => 'Teacher',     'slug' => 'teacher'],
             ['name' => 'Super Admin', 'slug' => 'super_admin'],
-        ], ['slug'], ['name']);
-        Level::upsert([
+        ] as $row) {
+            Role::updateOrCreate(['slug' => $row['slug']], ['name' => $row['name']]);
+        }
+        foreach ([
             ['name' => 'Beginner',     'slug' => 'beginner',     'sort_order' => 1],
             ['name' => 'Intermediate', 'slug' => 'intermediate',  'sort_order' => 2],
             ['name' => 'Advanced',     'slug' => 'advanced',      'sort_order' => 3],
@@ -28,15 +31,19 @@ class CatalogSeeder extends Seeder
             ['name' => 'B2',           'slug' => 'b2',            'sort_order' => 7],
             ['name' => 'C1',           'slug' => 'c1',            'sort_order' => 8],
             ['name' => 'C2',           'slug' => 'c2',            'sort_order' => 9],
-        ], ['slug'], ['name', 'sort_order']);
+        ] as $row) {
+            Level::updateOrCreate(['slug' => $row['slug']], ['name' => $row['name'], 'sort_order' => $row['sort_order']]);
+        }
 
-        Topic::upsert([
+        foreach ([
             ['name' => 'General',  'slug' => 'general'],
             ['name' => 'Animals',  'slug' => 'animals'],
             ['name' => 'Food',     'slug' => 'food'],
             ['name' => 'Travel',   'slug' => 'travel'],
             ['name' => 'Business', 'slug' => 'business'],
-        ], ['slug'], ['name']);
+        ] as $row) {
+            Topic::updateOrCreate(['slug' => $row['slug']], ['name' => $row['name']]);
+        }
 
         // Tạo khóa học mẫu nếu chưa có
         $beginner = Level::where('slug', 'beginner')->first();

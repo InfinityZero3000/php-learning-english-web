@@ -18,14 +18,11 @@ use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class FsrsInsightApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

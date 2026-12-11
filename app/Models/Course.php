@@ -2,15 +2,19 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\CascadesDeletes;
 use App\Models\Concerns\HasCatalogOwnership;
-use Illuminate\Database\Eloquent\Model;
+use App\Support\MongoPivotBelongsToMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class Course extends Model
+class Course extends MongoDocument
 {
-    use HasCatalogOwnership;
+    use CascadesDeletes, HasCatalogOwnership;
+
+    /** Giá trị mặc định của cột SQL cũ (Mongo không có column default). */
+    protected $attributes = ['status' => 'draft', 'total_xp' => 0];
 
     protected $fillable = [
         'level_id', 'category_id', 'source_system', 'external_id',
@@ -37,7 +41,7 @@ class Course extends Model
 
     public function topics(): BelongsToMany
     {
-        return $this->belongsToMany(Topic::class);
+        return MongoPivotBelongsToMany::make($this, Topic::class, 'course_topic', 'course_id', 'topic_id', 'topics');
     }
 
     public function category(): BelongsTo
@@ -53,5 +57,14 @@ class Course extends Model
     public function lessons(): HasMany
     {
         return $this->hasMany(Lesson::class);
+    }
+
+    protected function deleteRules(): array
+    {
+        return [
+            // enrollments/learning_sessions là bằng chứng học tập: SQL cũ RESTRICT, không xoá theo khoá học.
+            'restrict' => [[Enrollment::class, 'course_id'], [LearningSession::class, 'course_id']],
+            'cascade' => [[Lesson::class, 'course_id'], [Unit::class, 'course_id']], 'pivots' => [['course_topic', 'course_id']],
+        ];
     }
 }

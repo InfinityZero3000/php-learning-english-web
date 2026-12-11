@@ -13,14 +13,11 @@ use App\Models\SupervisionAlert;
 use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class TeacherApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_teacher_only_sees_assigned_learners_and_can_resolve_their_alert(): void
     {
         $this->seed();
@@ -42,6 +39,32 @@ class TeacherApiTest extends TestCase
             'resolution_code' => 'teacher_reviewed',
         ])->assertOk()->assertJsonPath('data.state', 'resolved');
         $this->assertNull($alert->fresh()->active_fingerprint);
+    }
+
+    public function test_resolving_an_already_resolved_alert_returns_conflict(): void
+    {
+        $this->seed();
+        $teacher = $this->user('teacher');
+        $otherTeacher = $this->user('teacher');
+        $learner = $this->user('learner');
+        TeacherAssignment::create(['teacher_id' => $teacher->id, 'learner_id' => $learner->id, 'assigned_at' => now()]);
+        TeacherAssignment::create(['teacher_id' => $otherTeacher->id, 'learner_id' => $learner->id, 'assigned_at' => now()]);
+        $rule = AlertRule::create(['rule_key' => 'inactivity', 'version' => 1, 'enabled' => true, 'parameters' => []]);
+        $alert = SupervisionAlert::create([
+            'learner_id' => $learner->id, 'alert_rule_id' => $rule->id, 'rule_key' => 'inactivity',
+            'rule_version' => 1, 'fingerprint' => 'one', 'active_fingerprint' => 'one',
+            'severity' => 'warning', 'evidence' => [], 'state' => 'open', 'detected_at' => now(),
+        ]);
+
+        $this->actingAs($teacher)->postJson("/api/v1/teacher/alerts/{$alert->id}/resolve", [
+            'resolution_code' => 'teacher_reviewed',
+        ])->assertOk()->assertJsonPath('data.state', 'resolved');
+
+        $this->actingAs($otherTeacher)->postJson("/api/v1/teacher/alerts/{$alert->id}/resolve", [
+            'resolution_code' => 'teacher_reviewed_again',
+        ])->assertConflict();
+
+        $this->assertSame($teacher->id, $alert->fresh()->resolved_by);
     }
 
     public function test_learner_cannot_use_teacher_api(): void

@@ -84,7 +84,7 @@ Quy ước:
 
 - `tests/Unit`: logic PHP độc lập, không cần HTTP/database.
 - `tests/Feature`: route, Auth, database, middleware và API.
-- Dùng `RefreshDatabase` cho test ghi database.
+- `tests/TestCase.php` tự đảm bảo index MongoDB (`MongoIndexes::ensure()`), xoá document các collection và seed 4 role hệ thống trước mỗi test.
 - Mỗi lỗi hồi quy phải có một test thất bại trước khi sửa.
 - Không phụ thuộc thứ tự test hoặc dữ liệu còn lại từ test trước.
 
@@ -102,8 +102,8 @@ docker compose exec app php artisan migrate
 
 Workflow `.github/workflows/tests.yml` chạy khi push, mở/cập nhật Pull Request và theo lịch. CI:
 
-1. Backend chạy MySQL 8.4, Composer trên PHP 8.3, 8.4 và 8.5, Pint,
-   migration/rollback và PHPUnit.
+1. Backend chạy MongoDB (replica set `rs0` một node, cần cho transaction),
+   Composer trên các phiên bản PHP của matrix, Pint, `migrate` + `db:seed` và PHPUnit.
 2. Learner frontend chạy frozen pnpm install, ESLint, schema fixtures và
    production build.
 3. Admin frontend chạy `npm ci`, ESLint và production build.
@@ -121,7 +121,7 @@ Nên bật branch protection cho `main`:
 
 ## 6. Thiết lập Fly.io một lần
 
-CD dùng một Fly Machine tại Singapore. MySQL và Redis phải là dịch vụ ngoài có thể truy cập từ Fly.io.
+CD dùng một Fly Machine tại Singapore. MongoDB (Atlas, replica set) và Redis là dịch vụ ngoài có thể truy cập từ Fly.io; xem `docs/PRODUCTION_ENV.md`.
 
 ### Tạo app và deploy token
 
@@ -152,11 +152,7 @@ docker compose run --rm app php artisan key:generate --show
 fly secrets set -a <fly-app-name> \
   APP_KEY='<base64-app-key>' \
   APP_URL='https://<fly-app-name>.fly.dev' \
-  DB_HOST='<mysql-host>' \
-  DB_PORT='3306' \
-  DB_DATABASE='<database>' \
-  DB_USERNAME='<username>' \
-  DB_PASSWORD='<password>' \
+  MONGODB_URI='mongodb+srv://<username>:<password>@<cluster-host>/?retryWrites=true&w=majority&serverSelectionTimeoutMS=3000' \
   REDIS_URL='rediss://<username>:<password>@<redis-host>:<port>'
 ```
 
@@ -168,9 +164,9 @@ Mỗi push vào `main` (thông thường là commit tạo bởi Squash and merge
 
 1. Các job `backend`, `learner` và `admin` chạy độc lập.
 2. Chỉ khi cả ba job đạt, job `deploy` chạy `flyctl deploy --remote-only`.
-3. Fly build `Dockerfile.fly`, chạy `php artisan migrate --force`, sau đó rolling deploy.
+3. Fly build `Dockerfile.fly`, chạy `php artisan migrate --force` (tạo/cập nhật index MongoDB), sau đó rolling deploy.
 4. Fly chỉ chuyển traffic khi `/health` trả HTTP 200. Endpoint kiểm tra kết
-   nối MySQL và kiểm tra Redis khi cache, session hoặc queue dùng Redis; lỗi
+   nối MongoDB (ping) và kiểm tra Redis khi cache, session hoặc queue dùng Redis; lỗi
    dependency trả HTTP 503.
 
 Pull Request, branch khác, scheduled test hoặc CI thất bại sẽ không deploy.
@@ -201,7 +197,7 @@ Rollback image **không rollback database**. Migration production phải tương
 
 ## 9. Giới hạn hiện tại
 
-- Chưa có staging, queue worker, cron hoặc multi-region.
-- Queue đang chạy đồng bộ; chỉ cấu hình Redis queue sau khi có worker riêng.
+- Chưa có staging tách biệt, cron hoặc multi-region.
+- Queue trên production chạy qua Redis worker do Supervisor quản lý cùng Fly Machine (`Dockerfile.fly`).
 - Filesystem Fly Machine là tạm thời; module upload phải dùng object storage trước production.
 - `composer.lock` phải được cập nhật cùng `composer.json`; không xóa lockfile khỏi Pull Request.

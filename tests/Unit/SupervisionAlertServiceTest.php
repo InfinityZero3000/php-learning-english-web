@@ -8,14 +8,11 @@ use App\Models\LearningEvent;
 use App\Models\SupervisionAlert;
 use App\Models\User;
 use App\Services\SupervisionAlertService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class SupervisionAlertServiceTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_repeated_errors_and_inactivity_create_deduplicated_alerts(): void
     {
         $learner = User::factory()->create();

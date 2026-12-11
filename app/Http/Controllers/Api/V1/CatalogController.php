@@ -15,6 +15,7 @@ use App\Services\CourseLearningPath;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CatalogController extends Controller
 {
@@ -46,7 +47,7 @@ class CatalogController extends Controller
         $perPage = min(100, max(1, $request->integer('per_page', 20)));
         $query = Course::query()
             ->with(['level', 'category', 'topics'])
-            ->withCount('lessons')
+            ->withCount(['lessons' => fn ($lessons) => $lessons->visibleToLearners()])
             ->where('status', 'published');
 
         if ($search = $request->string('search')->trim()->toString()) {
@@ -65,7 +66,7 @@ class CatalogController extends Controller
         }
 
         if ($request->filled('topic_id')) {
-            $query->whereHas('topics', fn ($q) => $q->where('topics.id', $request->integer('topic_id')));
+            $query->whereIn('id', DB::table('course_topic')->where('topic_id', $request->integer('topic_id'))->pluck('course_id')->all());
         }
 
         $sortBy = $request->string('sort_by')->toString();
@@ -90,8 +91,12 @@ class CatalogController extends Controller
 
     public function course(Course $course): JsonResponse
     {
+        abort_unless($course->status === 'published', 404);
         $course->load(['level', 'category', 'topics']);
-        $course->loadCount('lessons', 'units');
+        $course->loadCount([
+            'lessons' => fn ($lessons) => $lessons->visibleToLearners(),
+            'units' => fn ($units) => $units->where('status', 'published'),
+        ]);
 
         return ApiResponse::success(new CourseResource($course));
     }
@@ -106,8 +111,8 @@ class CatalogController extends Controller
         $perPage = min(100, max(1, $request->integer('per_page', 20)));
         $query = Lesson::query()
             ->with('course')
-            ->withCount('quizzes', 'vocabularies')
-            ->where('status', 'published');
+            ->withCount(['quizzes' => fn ($quizzes) => $quizzes->where('status', 'published'), 'vocabularies'])
+            ->visibleToLearners();
 
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where('title', 'like', "%{$search}%");
@@ -138,19 +143,22 @@ class CatalogController extends Controller
 
     public function lesson(Lesson $lesson): JsonResponse
     {
-        $lesson->load(['course', 'quizzes', 'vocabularies']);
-        $lesson->loadCount('quizzes', 'vocabularies');
+        abort_unless(Lesson::query()->visibleToLearners()->whereKey($lesson->id)->exists(), 404);
+        $publishedQuizzes = fn ($query) => $query->where('status', 'published');
+        $lesson->load(['course', 'quizzes' => $publishedQuizzes, 'vocabularies']);
+        $lesson->loadCount(['quizzes' => $publishedQuizzes, 'vocabularies']);
 
         return ApiResponse::success(new LessonResource($lesson));
     }
 
     public function courseLessons(Request $request, Course $course): JsonResponse
     {
+        abort_unless($course->status === 'published', 404);
         $perPage = min(100, max(1, $request->integer('per_page', 20)));
         $query = $course->lessons()
             ->with('course')
-            ->withCount('quizzes', 'vocabularies')
-            ->where('status', 'published')
+            ->withCount(['quizzes' => fn ($quizzes) => $quizzes->where('status', 'published'), 'vocabularies'])
+            ->visibleToLearners()
             ->orderBy('sort_order');
 
         $page = $query->paginate($perPage);

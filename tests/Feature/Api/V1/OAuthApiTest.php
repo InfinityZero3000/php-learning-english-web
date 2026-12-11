@@ -5,7 +5,7 @@ namespace Tests\Feature\Api\V1;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\SafeFrontendPath;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\InvalidStateException;
@@ -15,8 +15,6 @@ use Tests\TestCase;
 
 class OAuthApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_safe_frontend_paths_are_normalized(): void
     {
         foreach (['/', '/profile', '/profile?tab=words'] as $path) {
@@ -147,5 +145,20 @@ class OAuthApiTest extends TestCase
             (new SocialUser)->map(['name' => $name, 'email' => $email]),
         );
         Socialite::shouldReceive('driver')->with($providerName)->once()->andReturn($provider);
+    }
+
+    public function test_callback_discards_password_of_pre_registered_unverified_account(): void
+    {
+        $learner = Role::firstOrCreate(['slug' => 'learner'], ['name' => 'Learner']);
+        $user = User::factory()->unverified()->create([
+            'role_id' => $learner->id, 'email' => 'victim@example.com', 'password' => 'attacker-secret',
+        ]);
+        $this->mockSocialUser('google', $user->email, 'Victim');
+
+        $this->get('/api/v1/auth/oauth/google/callback')->assertRedirect();
+
+        $user->refresh();
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertFalse(Hash::check('attacker-secret', $user->password));
     }
 }

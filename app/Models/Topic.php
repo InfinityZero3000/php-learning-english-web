@@ -2,15 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\CascadesDeletes;
 use App\Models\Concerns\HasCatalogOwnership;
+use App\Support\MongoPivotBelongsToMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class Topic extends Model
+class Topic extends MongoDocument
 {
-    use HasCatalogOwnership, HasFactory;
+    use CascadesDeletes, HasCatalogOwnership, HasFactory;
 
     protected $fillable = [
         'source_system', 'external_id', 'source_fingerprint', 'source_snapshot',
@@ -29,11 +30,18 @@ class Topic extends Model
 
     public function courses(): BelongsToMany
     {
-        return $this->belongsToMany(Course::class);
+        return MongoPivotBelongsToMany::make($this, Course::class, 'course_topic', 'topic_id', 'course_id', 'courses');
     }
 
     public function vocabularies(): HasMany
     {
         return $this->hasMany(Vocabulary::class);
+    }
+
+    protected function deleteRules(): array
+    {
+        return [
+            'pivots' => [['course_topic', 'topic_id']], 'nullify' => [[Vocabulary::class, 'topic_id']],
+        ];
     }
 }

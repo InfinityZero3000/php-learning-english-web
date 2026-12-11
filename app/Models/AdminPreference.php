@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class AdminPreference extends Model
+class AdminPreference extends MongoDocument
 {
     protected $primaryKey = 'user_id';
 

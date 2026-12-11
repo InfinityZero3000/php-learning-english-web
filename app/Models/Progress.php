@@ -2,15 +2,15 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class Progress extends Model
+class Progress extends MongoDocument
 {
     protected $table = 'progress';
 
     protected $fillable = [
-        'user_id', 'lesson_id', 'status', 'best_score', 'started_at', 'completed_at',
+        'user_id', 'lesson_id', 'status', 'best_score', 'started_at',
+        'vocabulary_completed_at', 'quiz_completed_at', 'completed_at',
     ];
 
     protected function casts(): array
@@ -18,6 +18,8 @@ class Progress extends Model
         return [
             'best_score' => 'integer',
             'started_at' => 'datetime',
+            'vocabulary_completed_at' => 'datetime',
+            'quiz_completed_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
     }

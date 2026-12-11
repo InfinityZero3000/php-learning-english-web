@@ -7,6 +7,12 @@ use Illuminate\Support\Facades\DB;
 
 trait HasCatalogOwnership
 {
+    /** Giá trị mặc định của cột SQL cũ (Mongo không có column default). */
+    public function initializeHasCatalogOwnership(): void
+    {
+        $this->attributes += ['source_system' => 'local', 'catalog_revision' => 0];
+    }
+
     /**
      * @return array{0: static, 1: bool}
      */

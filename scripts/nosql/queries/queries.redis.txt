@@ -1,0 +1,84 @@
+# =====================================================================
+# Redis – truy vấn cơ bản & nâng cao cho ứng dụng học tiếng Anh
+# Chạy bằng: docker compose exec redis redis-cli
+# Hoặc mở GUI: Redis Commander tại http://localhost:8083
+#
+# Lưu ý prefix của Laravel (`config/database.php`):
+#   Mặc định REDIS_PREFIX = "<slug(APP_NAME)>-database-" (vd: "laravel-database-").
+#   Trong Redis Commander bạn sẽ thấy đầy đủ tên key đã kèm prefix.
+#   Ví dụ dưới đây viết cho prefix mặc định `laravel-database-` (nếu đặt REDIS_PREFIX="" thì bỏ tiền tố này).
+# =====================================================================
+
+# ---------- A. 8 truy vấn cơ bản ----------
+
+# A1. Kiểm tra kết nối & thông tin tổng quan server / bộ nhớ
+PING
+INFO server
+INFO memory
+
+# A2. Liệt kê key theo mẫu (dùng SCAN thay KEYS * để không chặn event loop)
+SCAN 0 MATCH laravel-database-leaderboard:* COUNT 50
+SCAN 0 MATCH laravel-database-dau:* COUNT 50
+
+# A3. Kiểm tra kiểu dữ liệu và thời gian sống (TTL = 14 ngày = 1.209.600s)
+TYPE laravel-database-leaderboard:2026-W48
+TTL laravel-database-leaderboard:2026-W48
+
+# A4. [Ghi bảng xếp hạng tuần] Cộng điểm khi học viên trả lời đúng (ZSET)
+ZINCRBY laravel-database-leaderboard:2026-W48 1 "7"
+ZINCRBY laravel-database-leaderboard:2026-W48 3 "12"
+ZINCRBY laravel-database-leaderboard:2026-W48 2 "5"
+EXPIRE laravel-database-leaderboard:2026-W48 1209600
+
+# A5. [API GET /api/v1/leaderboard] Lấy Top 10 người học điểm cao nhất tuần
+ZREVRANGE laravel-database-leaderboard:2026-W48 0 9 WITHSCORES
+
+# A6. Xem điểm và thứ hạng (0-based) của một người học cụ thể (user_id = 7)
+ZSCORE laravel-database-leaderboard:2026-W48 "7"
+ZREVRANK laravel-database-leaderboard:2026-W48 "7"
+
+# A7. Đếm tổng số người học có mặt trên bảng xếp hạng tuần này
+ZCARD laravel-database-leaderboard:2026-W48
+
+# A8. [HyperLogLog DAU] Ghi nhận người dùng hoạt động trong ngày & đếm xấp xỉ (~12 KB cố định)
+PFADD laravel-database-dau:2026-11-27 "5" "7" "12" "7"
+EXPIRE laravel-database-dau:2026-11-27 1209600
+PFCOUNT laravel-database-dau:2026-11-27
+
+# ---------- B. 7 truy vấn nâng cao ----------
+
+# B1. Lọc người học đạt từ 10 đến 50 câu đúng trong tuần (ZREVRANGEBYSCORE + phân trang LIMIT)
+ZREVRANGEBYSCORE laravel-database-leaderboard:2026-W48 50 10 WITHSCORES LIMIT 0 20
+
+# B2. Đếm số người học đạt mốc >= 20 câu đúng trong tuần (phân khúc tích cực)
+ZCOUNT laravel-database-leaderboard:2026-W48 20 +inf
+
+# B3. Gộp bảng xếp hạng nhiều tuần thành bảng xếp hạng tháng (ZUNIONSTORE)
+ZUNIONSTORE laravel-database-leaderboard:2026-11 4 laravel-database-leaderboard:2026-W45 laravel-database-leaderboard:2026-W46 laravel-database-leaderboard:2026-W47 laravel-database-leaderboard:2026-W48
+EXPIRE laravel-database-leaderboard:2026-11 86400
+ZREVRANGE laravel-database-leaderboard:2026-11 0 9 WITHSCORES
+
+# B4. Bảng xếp hạng có trọng số (tuần hiện tại nhân hệ số 2 so với tuần trước)
+ZUNIONSTORE laravel-database-leaderboard:weighted 2 laravel-database-leaderboard:2026-W47 laravel-database-leaderboard:2026-W48 WEIGHTS 1 2
+EXPIRE laravel-database-leaderboard:weighted 3600
+ZREVRANGE laravel-database-leaderboard:weighted 0 4 WITHSCORES
+
+# B5. Tìm nhóm người học duy trì chuỗi học liên tiếp cả 2 tuần (ZINTERSTORE)
+ZINTERSTORE laravel-database-leaderboard:streak-2w 2 laravel-database-leaderboard:2026-W47 laravel-database-leaderboard:2026-W48
+EXPIRE laravel-database-leaderboard:streak-2w 3600
+ZREVRANGE laravel-database-leaderboard:streak-2w 0 9 WITHSCORES
+
+# B6. Tính WAU (Weekly Active Users — người dùng duy nhất trong 7 ngày) bằng PFMERGE / PFCOUNT nhiều key HyperLogLog
+#     PFCOUNT nhận trực tiếp nhiều key để trả về lực lượng hợp (union cardinality) mà không cần tạo key mới:
+PFCOUNT laravel-database-dau:2026-11-21 laravel-database-dau:2026-11-22 laravel-database-dau:2026-11-23 laravel-database-dau:2026-11-24 laravel-database-dau:2026-11-25 laravel-database-dau:2026-11-26 laravel-database-dau:2026-11-27
+
+#     Hoặc gộp cố định sang key WAU riêng:
+PFMERGE laravel-database-wau:2026-W48 laravel-database-dau:2026-11-21 laravel-database-dau:2026-11-22 laravel-database-dau:2026-11-23 laravel-database-dau:2026-11-24 laravel-database-dau:2026-11-25 laravel-database-dau:2026-11-26 laravel-database-dau:2026-11-27
+EXPIRE laravel-database-wau:2026-W48 1209600
+PFCOUNT laravel-database-wau:2026-W48
+
+# B7. Kiểm tra dung lượng bộ nhớ thực tế của ZSET/HyperLogLog & thống kê hàng đợi / session Redis
+MEMORY USAGE laravel-database-leaderboard:2026-W48
+MEMORY USAGE laravel-database-dau:2026-11-27
+LLEN laravel-database-queues:default
+DBSIZE

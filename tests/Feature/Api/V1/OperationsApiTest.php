@@ -5,14 +5,11 @@ namespace Tests\Feature\Api\V1;
 use App\Models\AlertRule;
 use App\Models\Role;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class OperationsApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_only_super_admin_can_read_operations(): void
     {
         $this->seed();
@@ -40,7 +37,7 @@ class OperationsApiTest extends TestCase
                 'enabled' => false,
                 'parameters' => ['days' => 10],
             ])->assertOk()->assertJsonPath('data.version', 2);
-        $this->assertDatabaseCount('operations_audits', 2);
+        $this->assertDatabaseCount('operations_audits', 2, 'mongodb');
     }
 
     public function test_sensitive_operation_replays_an_identical_request_and_rejects_a_mismatch(): void
@@ -60,7 +57,7 @@ class OperationsApiTest extends TestCase
         ])->assertConflict();
 
         $this->assertDatabaseCount('quota_policies', 1);
-        $this->assertDatabaseCount('operations_audits', 1);
+        $this->assertDatabaseCount('operations_audits', 1, 'mongodb');
     }
 
     public function test_quota_and_alert_rule_authorize_before_requiring_fresh_google_verification(): void
@@ -93,7 +90,7 @@ class OperationsApiTest extends TestCase
             ->assertStatus(428);
 
         $this->assertDatabaseCount('quota_policies', 0);
-        $this->assertDatabaseCount('operations_audits', 0);
+        $this->assertDatabaseCount('operations_audits', 0, 'mongodb');
         $this->assertSame(1, $rule->fresh()->version);
     }
 

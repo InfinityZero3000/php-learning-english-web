@@ -3,23 +3,24 @@
 namespace Tests\Feature\Api\V1;
 
 use App\Models\Assignment;
+use App\Models\Attempt;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\LearningEvent;
 use App\Models\LearningSession;
 use App\Models\Lesson;
 use App\Models\Progress;
+use App\Models\Quiz;
 use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Database\Seeders\CatalogSeeder;
+use Database\Seeders\LessonQuizSeeder;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class LearningSessionApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_learner_can_enroll_start_advance_and_complete_a_course_lesson(): void
     {
         [$user, $course, $lesson, $word] = $this->context();
@@ -157,6 +158,39 @@ class LearningSessionApiTest extends TestCase
             ->assertJsonPath('data.activity.vocabulary_id', $second->id)
             ->assertJsonPath('data.progress.completed', 1)
             ->assertJsonPath('data.progress.total', 2);
+    }
+
+    public function test_lesson_with_quiz_but_no_vocabulary_only_completes_after_passing_the_quiz(): void
+    {
+        $this->seed(CatalogSeeder::class);
+        $this->seed(LessonQuizSeeder::class);
+        $user = User::factory()->create();
+        $lesson = Lesson::where('slug', 'dong-vat-hoang-da')->firstOrFail();
+        $quiz = Quiz::where('lesson_id', $lesson->id)->firstOrFail();
+        $enrollment = Enrollment::create([
+            'user_id' => $user->id, 'course_id' => $lesson->course_id, 'status' => 'active', 'enrolled_at' => now(),
+        ]);
+
+        $sessionId = $this->actingAs($user)->withHeader('X-Request-ID', (string) Str::uuid())
+            ->postJson('/api/v1/learning/sessions', ['enrollment_id' => $enrollment->id])
+            ->assertCreated()
+            ->assertJsonPath('data.lesson_id', $lesson->id)
+            ->json('data.id');
+
+        // Zero vocabulary cards on this lesson: the session has nothing to review and
+        // completes trivially, but that alone must not finish the lesson — its quiz is
+        // still outstanding.
+        $this->withHeader('X-Request-ID', (string) Str::uuid())
+            ->postJson("/api/v1/learning/sessions/{$sessionId}/complete")
+            ->assertOk();
+        $this->assertNull(Progress::where('user_id', $user->id)->where('lesson_id', $lesson->id)->value('completed_at'));
+
+        Attempt::create([
+            'user_id' => $user->id, 'quiz_id' => $quiz->id,
+            'score' => $quiz->passing_score, 'started_at' => now(), 'completed_at' => now(),
+        ]);
+
+        $this->assertNotNull(Progress::where('user_id', $user->id)->where('lesson_id', $lesson->id)->value('completed_at'));
     }
 
     public function test_teacher_vocabulary_assignment_is_practice_only_and_does_not_create_fsrs_state(): void

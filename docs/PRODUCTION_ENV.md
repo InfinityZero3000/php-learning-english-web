@@ -16,7 +16,7 @@ Tài nguyên Fly hiện tại:
 
 ```text
 Laravel: linguist
-MySQL:   linguist-db-hufi      (volume mysql_data, 10 GB)
+MongoDB: MongoDB Atlas cluster (replica set, region AWS ap-southeast-1 / Singapore)
 Redis:   linguist-redis-hufi   (volume redis_data, 1 GB)
 Region:  sin
 ```
@@ -31,17 +31,14 @@ Region:  sin
 | `APP_URL` | Không | URL HTTPS trực tiếp của Laravel/Fly, ví dụ `https://english-api.fly.dev` |
 | `FRONTEND_URL` | Không | URL learner Vercel, không có dấu `/` cuối |
 | `ADMIN_FRONTEND_URL` | Không | URL admin Vercel, không có dấu `/` cuối |
-| `DB_CONNECTION` | Không | `mysql` |
-| `DB_HOST` | Có | Host MySQL production |
-| `DB_PORT` | Không | `3306` |
-| `DB_DATABASE` | Có | Database production |
-| `DB_USERNAME` | Có | User database có quyền tối thiểu cần thiết |
-| `DB_PASSWORD` | Có | Mật khẩu database |
+| `DB_CONNECTION` | Không | `mongodb` |
+| `MONGODB_URI` | Có | Connection string Atlas, dạng `mongodb+srv://<user>:<password>@<cluster>/?retryWrites=true&w=majority&serverSelectionTimeoutMS=3000`. Bắt buộc là replica set (Atlas luôn là replica set) vì app dùng transaction. User Atlas chỉ cần role `readWrite` trên database của app. |
+| `MONGODB_DATABASE` | Không | `english_learning` |
 | `REDIS_HOST` hoặc `REDIS_URL` | Có | Kết nối Redis production |
 | `CACHE_STORE` | Không | `redis` |
-| `QUEUE_CONNECTION` | Không | `database`; worker được Supervisor quản lý cùng Fly machine |
-| `DB_QUEUE_RETRY_AFTER` | Không | `360`; phải lớn hơn worker timeout 300 giây |
-| `SESSION_DRIVER` | Không | `database` |
+| `QUEUE_CONNECTION` | Không | `redis`; worker được Supervisor quản lý cùng Fly machine |
+| `REDIS_QUEUE_RETRY_AFTER` | Không | `360`; phải lớn hơn worker timeout 300 giây |
+| `SESSION_DRIVER` | Không | `redis` |
 | `SESSION_SECURE_COOKIE` | Không | `true` |
 | `SESSION_SAME_SITE` | Không | `lax` |
 | `SESSION_DOMAIN` | Không | Để trống/null để dùng host-only cookie qua Vercel rewrite |
@@ -49,9 +46,10 @@ Region:  sin
 | `MAIL_FROM_ADDRESS` | Không | Địa chỉ gửi đã xác minh |
 | `MAIL_FROM_NAME` | Không | `${APP_NAME}` hoặc tên sản phẩm |
 
-Nếu nhà cung cấp database cấp một connection string, có thể dùng `DB_URL`
-thay cho nhóm `DB_HOST`–`DB_PASSWORD`. Nếu nhà cung cấp Redis cấp connection
-string, ưu tiên `REDIS_URL`.
+Trên Atlas: Network Access cho phép IP egress của Fly (`fly ips list`/`fly ips
+allocate-egress`), bật backup của cluster. `serverSelectionTimeoutMS=3000` giữ
+`/health` dưới timeout 5 giây của Fly khi Mongo không truy cập được. Nếu nhà
+cung cấp Redis cấp connection string, ưu tiên `REDIS_URL`.
 
 ### Mail SMTP
 
@@ -132,14 +130,14 @@ hàng đã đổi được đánh `stale` thay vì bị ghi đè.
 | `RELEASE_SUPER_ADMIN_EMAIL` | Chỉ ở staging | Không | Tài khoản super admin chuyên dụng để kiểm tra apply |
 
 Public category/course/vocabulary request không được gửi import key. Vocabulary
-được đồng bộ vào MySQL bằng:
+được đồng bộ vào MongoDB bằng:
 
 ```bash
 fly ssh console -C "php artisan lexilingo:sync-vocabulary --limit=100"
 ```
 
 Page upstream được cache Redis 5 phút; dữ liệu vocabulary core được upsert vào
-MySQL theo `external_id`. API `/api/v1/vocabulary` chỉ đọc dữ liệu local.
+MongoDB theo `(source_system, external_id)`. API `/api/v1/vocabulary` chỉ đọc dữ liệu local.
 
 Category/course/unit/lesson (outline) dùng chung `LEXILINGO_*` ở trên, không
 cần biến mới:
@@ -184,9 +182,9 @@ REDIS_CACHE_DB=1
 LEXILINGO_TIMEOUT=30
 ```
 
-`Dockerfile.fly` đã cài extension `phpredis`.
+`Dockerfile.fly` đã cài extension `phpredis` và `mongodb` (build kèm OpenSSL để kết nối TLS tới Atlas).
 
-Supervisor chạy một database queue worker với `--tries=1 --timeout=300` và
+Supervisor chạy một Redis queue worker với `--tries=1 --timeout=300` và
 graceful shutdown 330 giây. Kiểm tra log worker và trạng thái durable import
 run sau mỗi deploy. Không chuyển về `sync`, vì HTTP import không được giữ mở
 trong lúc gọi nhiều trang dữ liệu LexiLingo.
@@ -198,7 +196,7 @@ interactive bằng `fly secrets set TEN_BIEN`:
 
 ```bash
 fly secrets set APP_KEY
-fly secrets set DB_HOST DB_DATABASE DB_USERNAME DB_PASSWORD
+fly secrets set MONGODB_URI
 fly secrets set REDIS_URL
 fly secrets set MAIL_USERNAME MAIL_PASSWORD
 fly secrets set LEXILINGO_PARTNER_API_KEY LEXILINGO_AI_SERVICE_SECRET
@@ -278,7 +276,7 @@ frontend.
 
 ## 4. Biến chưa cần ở production hiện tại
 
-- `DB_ROOT_PASSWORD`, `FORWARD_DB_PORT`, `FORWARD_REDIS_PORT`, `APP_PORT`:
+- `FORWARD_REDIS_PORT`, `APP_PORT`, `LEGACY_DB_*` (chỉ cho `nosql:import-legacy-sql`):
   chỉ dùng Docker/local.
 - `VITE_APP_NAME`: Blade/Vite cũ, không cần cho hai Next.js app.
 - `AWS_*`: chỉ cần khi bật S3/object storage.
@@ -301,11 +299,11 @@ GET  learner /api/v1/health
 GET  admin /api/v1/health
 POST login → GET /api/v1/auth/me → POST logout
 php artisan lexilingo:sync-vocabulary --limit=1
-php artisan queue:monitor database:default --max=100
+php artisan queue:monitor redis:default --max=100
 GET  /api/v1/vocabulary?per_page=1
 ```
 
-`/health` là readiness check: endpoint trả HTTP 503 nếu MySQL hoặc Redis đang
+`/health` là readiness check: endpoint trả HTTP 503 nếu MongoDB (ping) hoặc Redis đang
 được cấu hình nhưng không truy cập được. Response chỉ nêu component `down`;
 chi tiết exception nằm trong application log.
 

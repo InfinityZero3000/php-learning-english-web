@@ -1,19 +1,25 @@
 # Website học tiếng Anh
 
 Hệ thống học tiếng Anh gồm Laravel API, learner Next.js và admin Next.js của
-Nhóm 8. Trạng thái chức năng và phần còn thiếu được duy trì tại
-[`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md).
+Nhóm 8. Đề tài NoSQL dùng 4 CSDL: MongoDB (chính), Redis, Elasticsearch, Neo4j.
+Tài liệu đồ án (SRS, báo cáo, PLAN, SCHEMA) lưu cục bộ trong `docs/nosql/`, **không đưa lên Git**;
+các script/truy vấn chạy được nằm ở [`scripts/nosql/`](scripts/nosql/).
 
 ## Công nghệ
 
 - Laravel 13, PHP 8.5
-- Nginx 1.28, MySQL 8.4, Redis 8
+- Nginx 1.28, Redis 8 (session/cache/queue/bảng xếp hạng)
+- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (đồ thị lộ trình), Elasticsearch 8 (tìm kiếm từ vựng) — truy vấn mẫu tại [`scripts/nosql/queries/`](scripts/nosql/queries/)
 - Bootstrap 5.3 qua CDN
 - PHPUnit và Laravel Pint
 
 ## Cài đặt cho thành viên nhóm
 
-Yêu cầu: Docker Desktop hoặc Docker Engine có Compose.
+Yêu cầu:
+
+- Docker Desktop hoặc Docker Engine có Compose, tối thiểu ~5 GB RAM trống (Elasticsearch 1.5 GB + Neo4j 1 GB + MongoDB).
+- Chỉ khi chạy `scripts/nosql/demo-e2e.sh` hoặc test trực tiếp trên máy host: PHP 8.3+ có extension `mongodb`, Composer, `curl`, `lsof`.
+- Chỉ khi chạy giao diện Next.js: Node 22+, `pnpm` (learner) và `npm` (admin).
 
 ### 1. Clone repository
 
@@ -44,10 +50,8 @@ Các biến development quan trọng:
 | `APP_KEY` | Để trống ban đầu | Khóa mã hóa của Laravel; tạo ở bước tiếp theo |
 | `APP_URL` | `http://localhost:8080` | URL chạy local |
 | `APP_PORT` | `8080` | Port website trên máy host |
-| `DB_HOST` | `mysql` | Tên service MySQL trong Docker |
-| `DB_DATABASE` | `english_learning` | Database local |
-| `DB_USERNAME` / `DB_PASSWORD` | `laravel` / `secret` | Tài khoản MySQL local |
-| `DB_ROOT_PASSWORD` | `root` | Mật khẩu root MySQL local |
+| `MONGODB_URI` | `mongodb://mongo:27017/?replicaSet=rs0` | Kết nối MongoDB (replica set rs0 để dùng transaction) |
+| `MONGODB_DATABASE` | `english_learning` | Database local |
 | `REDIS_HOST` | `redis` | Tên service Redis trong Docker |
 
 Các giá trị này chỉ dành cho development. Production/Fly.io phải dùng secrets
@@ -78,28 +82,71 @@ Kiểm tra trạng thái container:
 docker compose ps
 ```
 
-`mysql` và `redis` phải ở trạng thái healthy. Sau đó mở
-<http://localhost:8080>. Adminer để xem dữ liệu MySQL chạy tại
-<http://localhost:8081>.
+`mongo`, `redis`, `elasticsearch` và `neo4j` phải ở trạng thái healthy. Sau đó mở
+<http://localhost:8080>. Các công cụ GUI chỉ có trong `compose.yaml` cho local/dev:
 
-Đăng nhập Adminer bằng:
+| Công cụ | URL | Dùng cho |
+|---|---|---|
+| mongo-express | <http://localhost:8082> | Xem/sửa document MongoDB |
+| Redis Commander | <http://localhost:8083> | Xem key, ZSET, HyperLogLog |
+| Neo4j Browser | <http://localhost:7474> | Truy vấn Cypher (user `neo4j`) |
 
-| Trường | Giá trị local |
-|---|---|
-| System | `MySQL` |
-| Server | `mysql` |
-| Username | Giá trị `DB_USERNAME` |
-| Password | Giá trị `DB_PASSWORD` |
-| Database | Giá trị `DB_DATABASE` |
+Dữ liệu mẫu cho demo (chạy theo thứ tự, lặp lại an toàn):
 
-Adminer chỉ có trong `compose.yaml` cho local/dev, không được deploy lên Fly
-production.
+```bash
+docker compose exec app php artisan db:seed --class=TestUserSeeder   # learner/teacher/admin/superadmin@example.com, mật khẩu password123
+docker compose exec app php artisan db:seed --class=MongoSeeder      # 5.000 sự kiện học, bảng xếp hạng Redis, catalog
+docker compose exec app php artisan nosql:sync-graph                 # Mongo -> Neo4j
+docker compose exec app php artisan nosql:index-search --fresh       # Mongo -> Elasticsearch
+docker compose exec app php artisan nosql:status                     # 4 dòng OK/DOWN, thoát mã 1 nếu có CSDL không phản hồi
+```
+
+Các cổng CSDL/GUI chỉ mở trên `127.0.0.1` (không ra mạng LAN) vì Mongo/Redis/Elasticsearch không bật xác thực ở môi trường dev.
+
+| Dịch vụ | Cổng host | Ghi chú |
+|---|---|---|
+| App (nginx) | 8080 | `APP_PORT` |
+| MongoDB | 27017 | `FORWARD_MONGO_PORT` |
+| Redis | 6379 | `FORWARD_REDIS_PORT` |
+| Elasticsearch | 9200 | `FORWARD_ES_PORT` |
+| Neo4j HTTP / Bolt | 7474 / 7687 | `FORWARD_NEO4J_*`; user `neo4j`, mật khẩu `secretpass` (`NEO4J_PASSWORD`) |
+| mongo-express / Redis Commander | 8082 / 8083 | `MONGO_EXPRESS_PORT` / `REDIS_COMMANDER_PORT` |
+
+### Giao diện Next.js
+
+Backend chuyển `/` sang learner (`FRONTEND_URL`, mặc định 3000) và `/admin` sang admin (`ADMIN_FRONTEND_URL`, mặc định 3001); hai app này **không** nằm trong Compose:
+
+```bash
+cd frontend && pnpm install && pnpm dev          # http://localhost:3000
+cd admin-frontend && npm ci && npm run dev       # http://localhost:3001
+```
+
+Đăng nhập admin yêu cầu Google OAuth và email nằm trong `ADMIN_GOOGLE_EMAILS` / `SUPER_ADMIN_GOOGLE_EMAILS`; tài khoản `admin@example.com` chỉ dùng cho API/test, không qua được cổng admin web. Learner/teacher đăng nhập bằng email + mật khẩu ở trên.
+
+### Demo 4 CSDL một lệnh
+
+```bash
+scripts/nosql/demo-e2e.sh                            # cổng mặc định
+FORWARD_MONGO_PORT=27018 scripts/nosql/demo-e2e.sh   # nếu máy đã có mongod chiếm cổng 27017
+```
+
+Script khởi động 4 CSDL, migrate, seed, đồng bộ Neo4j/Elasticsearch, chạy truy vấn mẫu và test E2E; dừng với thông báo rõ nếu thiếu công cụ hoặc một CSDL không lên trong thời hạn chờ.
+Script chạy PHP **trên máy host**, đọc cổng/mật khẩu từ biến môi trường của shell (không đọc `.env`), nên khi đổi cổng hãy truyền biến như ví dụ trên.
+Bước cuối (`PolyglotLiveE2ETest`) xoá và dựng lại key Redis tuần, đồ thị Neo4j và index Elasticsearch; chạy lại seed + sync (hai dòng trên) để có lại dữ liệu demo đầy đủ.
+
+Lưu ý khi demo:
+
+- **MongoDB bắt buộc là replica set** (app dùng transaction/`lockForUpdate`); `mongod` standalone sẽ làm hàng trăm test lỗi `Transaction numbers are only allowed on a replica set member`. Test trong container dùng `mongo:27017`; test trên host dùng `MONGODB_URI=mongodb://127.0.0.1:<cổng>/?directConnection=true`.
+- Service `scheduler` chạy `schedule:work` và đồng bộ Elasticsearch + Neo4j từ MongoDB **mỗi 5 phút** (`NOSQL_SYNC_SCHEDULE=true`). Từ vựng/bài học vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 5 phút; cần ngay thì chạy `nosql:index-search` và `nosql:sync-graph`. Từ vựng đã xoá chỉ biến mất khỏi index khi chạy `nosql:index-search --fresh`.
+- Service `queue` chạy job Redis (vd. admin bấm import); thiếu nó, job nằm im trong hàng đợi.
+- Production (Fly.io) chỉ có MongoDB Atlas + Redis; Elasticsearch và Neo4j chỉ có ở môi trường dev/demo, khi đó tìm kiếm tự rơi về Mongo và đường đi bài học trả `unavailable`.
+- Backup/restore/import/export: [`scripts/nosql/BACKUP_RESTORE.md`](scripts/nosql/BACKUP_RESTORE.md).
 
 ### 5. Làm việc hằng ngày
 
 ```bash
 docker compose up -d
-docker compose exec app php artisan migrate
+docker compose exec app php artisan migrate   # tạo index MongoDB + role hệ thống
 docker compose exec app php artisan test
 ```
 
@@ -109,12 +156,12 @@ Dừng project mà vẫn giữ database:
 docker compose down
 ```
 
-Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MySQL/Redis local.
+Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MongoDB/Redis/Neo4j/Elasticsearch local.
 
 Các điểm kiểm tra:
 
 - `GET /`: chuyển sang learner frontend đã cấu hình.
-- `GET /health`: readiness check cho ứng dụng, MySQL và Redis đang sử dụng.
+- `GET /health`: readiness check cho ứng dụng, MongoDB và Redis đang sử dụng.
 - `GET /admin`: chuyển sang admin Next.js; admin dùng xác thực session.
 - `GET /api/status`: `{"status":"ok","version":"v1"}`.
 
@@ -194,8 +241,8 @@ biết chi tiết từng folder.
 - `frontend/`: giao diện learner Next.js.
 - `admin-frontend/`: giao diện admin và super admin Next.js.
 - `routes`: điểm vào web và API.
-- `docs/PROJECT_PLAN.md`: phân chia nhiệm vụ và phụ thuộc.
-- `docs/CURRENT_STATUS.md`: trạng thái triển khai và backlog hiện hành.
+- `scripts/nosql/`: demo E2E, backup/restore/import/export và truy vấn mẫu cho 4 CSDL.
+- `docs/nosql/` (chỉ có trên máy, bị `.gitignore`): tài liệu đồ án — PLAN, SCHEMA, SRS, báo cáo.
 - `docs/USER_GUIDE.md`: hướng dẫn learner, teacher, admin và super admin.
 - `docs/architecture.md`: ranh giới hệ thống và luồng dữ liệu.
 - `docs/DEVELOPMENT_WORKFLOW.md`: branch, push, Pull Request, PHPUnit và CI/CD Fly.io.
@@ -205,21 +252,24 @@ Controller, Form Request, Policy, Resource và Service chỉ được tạo khi 
 
 ## Xử lý lỗi thường gặp
 
-- **Port 8080, 3306 hoặc 6379 bị chiếm:** đổi `APP_PORT`, `FORWARD_DB_PORT` hoặc `FORWARD_REDIS_PORT` trong `.env`, rồi chạy lại Compose.
+- **Cổng bị chiếm (8080, 27017, 6379, 9200, 7474, 7687, 8082, 8083):** đổi `APP_PORT`, `FORWARD_MONGO_PORT`, `FORWARD_REDIS_PORT`, `FORWARD_ES_PORT`, `FORWARD_NEO4J_HTTP_PORT`, `FORWARD_NEO4J_BOLT_PORT`, `MONGO_EXPRESS_PORT` hoặc `REDIS_COMMANDER_PORT` trong `.env`, rồi chạy lại Compose.
+- **Elasticsearch/Neo4j chưa healthy:** hai dịch vụ này khởi động chậm (30-60 giây) và cần RAM; chờ rồi chạy `docker compose exec app php artisan nosql:status`.
 - **Thiếu application key:** chạy `docker compose exec app php artisan key:generate`.
-- **Không kết nối MySQL:** kiểm tra `docker compose ps`; `mysql` phải ở trạng thái healthy và `DB_HOST=mysql`.
+- **Không kết nối MongoDB:** kiểm tra `docker compose ps`; `mongo` phải healthy và `MONGODB_URI` trỏ `mongo` (replica set `rs0`).
 - **Không ghi được storage:** chạy `docker compose exec app chmod -R ug+rw storage bootstrap/cache`.
 - **Thay đổi env chưa có hiệu lực:** chạy `docker compose exec app php artisan config:clear`.
-- **Muốn làm sạch database dev:** chạy `docker compose exec app php artisan migrate:fresh --seed` (lệnh này xóa dữ liệu hiện có).
+- **Muốn làm sạch database dev:** chạy `docker compose exec app php artisan migrate:fresh --seed` (lệnh này xóa mọi collection hiện có).
 
 ## Trạng thái triển khai
 
 Auth/profile, catalog, quiz, progress, FSRS, learning session, teacher,
-admin/super-admin và hai giao diện Next.js đã có implementation và test.
+admin/super-admin, tích hợp đa mô hình NoSQL (MongoDB, Redis, Neo4j, Elasticsearch)
+và hai giao diện Next.js đã có implementation và test.
 OpenAPI đã đồng bộ với runtime (parity hai chiều được `ApiContractParityTest`
 khoá). Các việc còn lại trước release là mở `apply` sang đủ 6 entity import
 (hiện chỉ `categories`), xác minh LexiLingo với provider thật, smoke test theo
 vai trò trên staging và diễn tập backup/rollback; xem
-[`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md).
+[`docs/CURRENT_STATUS.md`](docs/CURRENT_STATUS.md), [`docs/PRODUCTION_ENV.md`](docs/PRODUCTION_ENV.md)
+và [`docs/architecture.md`](docs/architecture.md).
 
 Quy trình cộng tác và tự động deploy được mô tả tại [Development Workflow](docs/DEVELOPMENT_WORKFLOW.md).

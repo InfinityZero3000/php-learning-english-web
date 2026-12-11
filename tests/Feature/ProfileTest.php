@@ -3,13 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_profile_ui_lives_in_nextjs_and_web_mutations_are_retired(): void
     {
         config(['app.frontend_url' => 'https://learner.test']);

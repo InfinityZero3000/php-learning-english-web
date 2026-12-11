@@ -7,13 +7,10 @@ use App\Models\Level;
 use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class AdminTaxonomyTest extends TestCase
 {
-    use RefreshDatabase;
-
     private User $adminUser;
 
     private User $regularUser;

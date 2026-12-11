@@ -2,10 +2,9 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-class InterventionNote extends Model
+class InterventionNote extends MongoDocument
 {
     public const UPDATED_AT = null;
 
@@ -13,11 +12,6 @@ class InterventionNote extends Model
         'supervision_alert_id', 'assignment_id', 'teacher_id', 'learner_id',
         'note', 'metadata',
     ];
-
-    protected function casts(): array
-    {
-        return ['metadata' => 'array'];
-    }
 
     public function alert(): BelongsTo
     {

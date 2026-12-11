@@ -7,15 +7,12 @@ use App\Models\LearningSession;
 use App\Models\Lesson;
 use App\Models\User;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class TraceCagApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,8 +47,8 @@ class TraceCagApiTest extends TestCase
             && strlen($request->data()['subject']) >= 32
             && $request->data()['subject'] !== (string) $user->id
             && ! array_key_exists('user_id', $request->data()));
-        $this->assertDatabaseCount('learning_assistance_results', 1);
-        $this->assertDatabaseCount('learning_events', 1);
+        $this->assertDatabaseCount('learning_assistance_results', 1, 'mongodb');
+        $this->assertDatabaseCount('learning_events', 1, 'mongodb');
     }
 
     public function test_trace_cag_timeout_returns_deterministic_fallback_and_keeps_learning_flow(): void
@@ -70,7 +67,7 @@ class TraceCagApiTest extends TestCase
             ->assertJsonPath('data.assistance.degraded', true)
             ->assertJsonPath('data.assistance.recommended_action', 'retry');
 
-        $this->assertDatabaseHas('learning_assistance_results', ['source' => 'local_fallback', 'status' => 'degraded']);
+        $this->assertDatabaseHas('learning_assistance_results', ['source' => 'local_fallback', 'status' => 'degraded'], 'mongodb');
     }
 
     public function test_trace_cag_rejects_other_users_session_and_disabled_feature(): void
@@ -110,7 +107,7 @@ class TraceCagApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.assistance.degraded', true);
 
-        $this->assertDatabaseHas('learning_assistance_results', ['source' => 'local_fallback', 'status' => 'degraded']);
+        $this->assertDatabaseHas('learning_assistance_results', ['source' => 'local_fallback', 'status' => 'degraded'], 'mongodb');
     }
 
     private function context(): array

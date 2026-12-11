@@ -2,15 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\CascadesDeletes;
 use App\Models\Concerns\HasCatalogOwnership;
-use Illuminate\Database\Eloquent\Model;
+use App\Support\MongoPivotBelongsToMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class Vocabulary extends Model
+class Vocabulary extends MongoDocument
 {
-    use HasCatalogOwnership;
+    use CascadesDeletes, HasCatalogOwnership;
 
     protected $fillable = [
         'lesson_id', 'topic_id', 'source_system', 'external_id',
@@ -24,7 +25,6 @@ class Vocabulary extends Model
     {
         return [
             'translation' => 'array',
-            'tags' => 'array',
             'source_snapshot' => 'array',
             'local_override_at' => 'datetime',
             'last_synced_at' => 'datetime',
@@ -54,11 +54,14 @@ class Vocabulary extends Model
 
     public function decks(): BelongsToMany
     {
-        return $this->belongsToMany(
-            VocabularyDeck::class,
-            'vocabulary_deck_vocabulary',
-            'vocabulary_id',
-            'vocabulary_deck_id',
-        )->withPivot('sort_order');
+        return MongoPivotBelongsToMany::make($this, VocabularyDeck::class, 'vocabulary_deck_vocabulary', 'vocabulary_id', 'vocabulary_deck_id', 'decks')
+            ->withPivot('sort_order');
+    }
+
+    protected function deleteRules(): array
+    {
+        return [
+            'cascade' => [[Bookmark::class, 'vocabulary_id'], [UserVocabulary::class, 'vocabulary_id']], 'pivots' => [['vocabulary_deck_vocabulary', 'vocabulary_id']],
+        ];
     }
 }

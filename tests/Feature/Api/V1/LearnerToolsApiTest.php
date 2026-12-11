@@ -5,13 +5,10 @@ namespace Tests\Feature\Api\V1;
 use App\Models\User;
 use App\Models\UserVocabulary;
 use App\Models\Vocabulary;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class LearnerToolsApiTest extends TestCase
 {
-    use RefreshDatabase;
-
     public function test_flashcard_recommendations_save_to_the_authenticated_users_fsrs_queue(): void
     {
         $user = User::factory()->create();

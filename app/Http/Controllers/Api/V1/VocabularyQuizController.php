@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Vocabulary;
 use App\Models\VocabularyQuizSession;
 use App\Support\ApiResponse;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,11 +33,11 @@ class VocabularyQuizController extends Controller
             $query->where('topic_id', $data['topicId']);
         }
         if (! empty($data['cefrLevel'])) {
-            $query->whereJsonContains('tags', $data['cefrLevel']);
+            $query->where('tags', $data['cefrLevel']); // array field: matches any element
         }
 
         $count = $data['count'] ?? 10;
-        $words = $query->inRandomOrder()->limit($count)->get();
+        $words = $this->randomWords($query, $count);
         if ($words->isEmpty()) {
             return ApiResponse::error('QUIZ_WORDS_NOT_FOUND', 'No words match the selected filters.', 422);
         }
@@ -44,8 +46,7 @@ class VocabularyQuizController extends Controller
             'user_id' => $request->user()->id, 'quiz_type' => $data['type'], 'word_ids' => $words->pluck('id')->all(),
             'answers' => [], 'status' => 'active',
         ]);
-        $distractors = Vocabulary::query()->whereNotIn('id', $words->pluck('id'))->whereNotNull('meaning')
-            ->inRandomOrder()->limit(12)->get();
+        $distractors = $this->randomWords(Vocabulary::query()->whereNotIn('id', $words->pluck('id')->all())->whereNotNull('meaning'), 12);
 
         $pool = $words->concat($distractors);
 
@@ -54,6 +55,14 @@ class VocabularyQuizController extends Controller
             'questions' => $words->map(fn (Vocabulary $word) => $this->question($word, $pool, $data['type'])),
             'totalQuestions' => $words->count(),
         ], 201);
+    }
+
+    /** Mongo has no ORDER BY RAND(): sample ids in PHP, then fetch only the chosen documents. */
+    private function randomWords(Builder $query, int $count): Collection
+    {
+        $ids = $query->pluck('id')->shuffle()->take($count)->all();
+
+        return $ids === [] ? new Collection : Vocabulary::query()->whereIn('id', $ids)->get()->shuffle()->values();
     }
 
     public function answer(Request $request, VocabularyQuizSession $session, Vocabulary $vocabulary): JsonResponse
