@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\AdminStore;
 use App\Services\GraphSyncService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -13,13 +14,14 @@ class NosqlStatus extends Command
 {
     protected $signature = 'nosql:status';
 
-    protected $description = 'Kiểm tra nhanh 4 CSDL (MongoDB, Redis, Elasticsearch, Neo4j); thoát mã 1 nếu có CSDL không phản hồi';
+    protected $description = 'Kiểm tra nhanh 5 dịch vụ (MongoDB, Redis, Cassandra, Neo4j, Elasticsearch); thoát mã 1 nếu có CSDL không phản hồi';
 
-    public function handle(GraphSyncService $graph): int
+    public function handle(GraphSyncService $graph, AdminStore $admin): int
     {
         $checks = [
             'MongoDB' => fn () => DB::connection('mongodb')->ping(),
             'Redis' => fn () => Redis::connection()->command('ping'),
+            'Cassandra' => fn () => $admin->ping(),
             'Elasticsearch' => fn () => Http::timeout(3)->connectTimeout(2)
                 ->get(rtrim((string) config('services.elasticsearch.host'), '/').'/_cluster/health')->throw(),
             // lessonPath() nuốt lỗi và trả null khi Neo4j không khả dụng; id 0 không tồn tại nên chỉ là phép thăm dò.

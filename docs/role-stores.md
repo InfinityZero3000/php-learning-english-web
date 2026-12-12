@@ -1,6 +1,6 @@
-# Bốn CSDL cho website học tiếng Anh
+# Bốn mô hình NoSQL và dịch vụ tìm kiếm cho website học tiếng Anh
 
-Nhánh `feat/role-based-nosql`. Laravel xác thực tài khoản một lần và kiểm tra phân công trước khi đọc dữ liệu cá nhân. Các mũi tên chấm biểu diễn bản sao phục vụ truy vấn.
+Nhánh `feat/nosql-role-integration`. Laravel xác thực tài khoản một lần và kiểm tra phân công trước khi đọc dữ liệu cá nhân. Các mũi tên chấm biểu diễn bản sao phục vụ truy vấn.
 
 ```mermaid
 flowchart TB
@@ -9,10 +9,12 @@ flowchart TB
     A[Quản trị viên] --> API
     API --> M[(MongoDB / học tập và giao dịch chung)]
     API --> N[(Neo4j / giám sát và ghi chú)]
-    API --> E[(Elasticsearch / quản trị và tìm kiếm)]
+    API --> C[(Cassandra / quản trị)]
+    API --> E[(Elasticsearch / tìm kiếm)]
     API --> R[(Redis / cache dùng chung)]
     M -. phân công, bài tập, học liệu .-> N
     M -. nhật ký, từ vựng .-> E
+    M -. nhật ký theo ngày .-> C
 ```
 
 ## MongoDB và các tham chiếu chính
@@ -88,16 +90,28 @@ OPTIONAL MATCH (t)-[:WROTE]->(n:InterventionNote)-[:ABOUT]->(l)
 RETURN t.id, l.id, count(n) AS notes
 ```
 
-## Elasticsearch cho quản trị
+## Cassandra cho quản trị viên
+
+Trong keyspace `english_admin`, mỗi truy vấn cung cấp đủ khóa phân vùng. Trường `space` lấy từ `MONGODB_DATABASE` để tách dữ liệu giữa các môi trường. Xem [lược đồ CQL](../scripts/nosql/cassandra/schema.cql) và [truy vấn mẫu](../scripts/nosql/queries/queries.cassandra.cql).
+
+| Bảng | Khóa phân vùng | Chức năng |
+|---|---|---|
+| preferences | space, user_id | GET và PUT /api/v1/admin/preferences đọc và ghi tùy chọn thông báo và giao diện trong settings. |
+| notification_reads | space, user_id | Mỗi alert_id có một read_at. Đánh dấu lại cùng thông báo không tạo dòng trùng. |
+| audit_by_day | space, day_key | Bản sao rút gọn từ operations_audits và audit_logs. Sắp theo occurred_at giảm dần, sau đó event_key tăng dần. |
+
+Ở trang `/audit-logs`, super admin chọn ngày. Ví dụ `GET /api/v1/admin/operations/audit-days?date=2026-11-15` trả tối đa 50 sự kiện mới nhất và `meta.source=cassandra`. Ngày tính theo giờ Việt Nam, thời điểm trong JSON là UTC. event_key ghép nguồn và ID để phân biệt hai sự kiện cùng thời điểm. Bảng này không lưu thông tin cá nhân hay nội dung trước và sau thay đổi.
+
+Cassandra là nguồn chính cho tùy chọn và trạng thái đã đọc. Khi mất kết nối, các chức năng này trả 503. Hệ thống dọn hai loại dữ liệu này qua role_erasures khi xóa hoặc ẩn danh tài khoản. MongoDB giữ nhật ký gốc. Lệnh đồng bộ đọc lại hai nguồn và ghi theo khóa cố định, phù hợp với quy mô dữ liệu mẫu.
+
+## Elasticsearch hỗ trợ tìm kiếm
 
 | Index mặc định | Khóa và chức năng |
 |---|---|
-| english_learning_admin_preferences | user_id lưu tùy chọn notifications và ui |
-| english_learning_admin_reads | user_id-alert_id ghi thời điểm đọc, tra bằng _mget |
 | english_learning_admin_audits | operations-ID hoặc legacy-ID, lọc action và occurred_at, thống kê 10 thao tác phổ biến |
 | vocabularies | Bản sao từ vựng, tìm gần đúng và gợi ý khi nhập |
 
-GET /api/v1/admin/operations trả về audit_summary. GET /api/v1/admin/operations/audit-events dùng Elasticsearch để lọc và phân trang rồi lấy thông tin người thao tác từ MongoDB. Khi tổng số nhật ký chưa khớp, tìm theo nội dung chi tiết, vượt giới hạn 10.000 hoặc lỗi chỉ mục, API dùng MongoDB. Xem meta.source để kiểm chứng. Tùy chọn và xác nhận đã đọc là dữ liệu gốc. Khi kho gốc lỗi, thao tác liên quan trả 503 để tránh ghi hai nơi.
+GET /api/v1/admin/operations trả về audit_summary. GET /api/v1/admin/operations/audit-events dùng Elasticsearch để lọc và phân trang rồi lấy thông tin người thao tác từ MongoDB. Khi tổng số nhật ký chưa khớp, tìm theo nội dung chi tiết, vượt giới hạn 10.000 hoặc lỗi chỉ mục, API dùng MongoDB. Xem meta.source để kiểm chứng.
 
 ## Redis cho cả ba vai trò
 
@@ -111,7 +125,7 @@ DB 1 lưu cache. Header X-Cache cho biết MISS, HIT hoặc BYPASS. Chỉ lưu p
 
 ## Cài đặt và kiểm tra
 
-Chạy trong thư mục repo với Compose và .env đã cấu hình. Đặt NOSQL_ROLE_STORES=true, CACHE_STORE=redis, REDIS_CACHE_DB=1. MONGODB_DATABASE đặt tên cho không gian đồ thị và tiền tố index quản trị. Dùng chữ thường, số, gạch dưới hoặc gạch ngang. Các host nội bộ là mongo:27017 (rs0), neo4j:7687 (Bolt), elasticsearch:9200 (HTTP), redis:6379. Bản cài trên máy này xuất cổng MongoDB 27217 và Elasticsearch 19200.
+Chạy trong thư mục repo với Compose và .env đã cấu hình. Đặt NOSQL_ROLE_STORES=true, CACHE_STORE=redis, REDIS_CACHE_DB=1. MONGODB_DATABASE đặt tên cho không gian đồ thị và tiền tố index quản trị. Dùng chữ thường, số, gạch dưới hoặc gạch ngang. Các host nội bộ là mongo:27017 (rs0), neo4j:7687 (Bolt), cassandra:9042 (CQL), elasticsearch:9200 (HTTP), redis:6379. Bản cài trên máy này xuất cổng MongoDB 27217 và Elasticsearch 19200.
 
 ```bash
 docker compose exec app php artisan migrate
@@ -122,6 +136,11 @@ docker compose exec app php artisan nosql:status
 docker compose exec -e MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0 -e REDIS_DB=13 -e REDIS_CACHE_DB=14 -e ROLE_STORES_LIVE=1 app php vendor/bin/phpunit --filter RoleStoresTest
 ```
 
-Khi chuyển từ bản cũ, tạm dừng ghi trong lúc nhập. --import-legacy sao chép dữ liệu cũ theo ID và giữ bản nguồn. Scheduler Compose chạy nosql:sync-roles mỗi 5 phút, dựng lại SUPERVISES, ASSIGNED và cập nhật chỉ mục nhật ký. Lệnh cũng xử lý role_erasures sau xóa hoặc ẩn danh tài khoản. Chạy thủ công nếu cần cập nhật ngay. Trên dữ liệu mẫu, chạy RoleDemoSeeder sau TestUserSeeder và MongoSeeder để tạo ví dụ. Môi trường test thường dùng chế độ tương thích MongoDB, RoleStoresTest bật kho thật ở phần tích hợp.
+## Chuyển dữ liệu
 
-Sao lưu đồng bộ MongoDB, Neo4j và hai index preferences, reads của Elasticsearch trước khi chuyển máy. Script backup.sh hiện chưa tạo snapshot Elasticsearch. Không xóa volume khi đang giữ dữ liệu đồ án. Tắt NOSQL_ROLE_STORES sau chuyển đổi sẽ chỉ thấy dữ liệu cũ trong MongoDB.
+1. Sao lưu và tạm dừng ghi. Chạy `composer install`, khởi động Cassandra và chờ trạng thái healthy. Keyspace mẫu dùng một nút ở datacenter1.
+2. Chạy `php artisan nosql:sync-roles --import-legacy`. Lệnh tạo ba bảng, đọc hai chỉ mục cũ `*_admin_preferences` và `*_admin_reads` trước khi nhập bản MongoDB còn thiếu. IF NOT EXISTS giữ thiết lập mới trong Cassandra khi chạy lại. Lệnh giữ nguyên dữ liệu cũ để đối chiếu.
+3. Kiểm tra bằng `php artisan nosql:status`, cqlsh và giao diện trước khi mở ghi. Sau chuyển đổi, dùng `nosql:sync-roles` để cập nhật quan hệ, nhật ký theo ngày, chỉ mục và xử lý xóa tài khoản. Compose lên lịch mỗi 5 phút.
+4. Để tạo dữ liệu mẫu, chạy RoleDemoSeeder sau TestUserSeeder và MongoSeeder. Tắt NOSQL_ROLE_STORES sẽ chuyển về dữ liệu cũ trong MongoDB và tạm dừng chức năng nhật ký theo ngày.
+
+Xem [sao lưu và phục hồi](../scripts/nosql/BACKUP_RESTORE.md). Dùng Redis, Neo4j và Elasticsearch riêng khi kiểm thử E2E vì bộ kiểm thử tạo lại chỉ mục và đồ thị học liệu.

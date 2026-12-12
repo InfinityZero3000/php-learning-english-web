@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\NoSql;
 
+use App\Services\AdminStore;
 use App\Services\GraphSyncService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
@@ -40,14 +41,16 @@ class NosqlOpsTest extends TestCase
         $this->assertSame(['nosql:index-search' => true, 'nosql:sync-graph' => true], $this->syncCommandsDue());
     }
 
-    public function test_status_reports_ok_when_all_four_stores_answer(): void
+    public function test_status_reports_ok_when_all_five_stores_answer(): void
     {
+        $this->mock(AdminStore::class, fn ($mock) => $mock->shouldReceive('ping')->once());
         Http::fake(['*' => Http::response(['status' => 'green'])]);
         Redis::shouldReceive('connection')->andReturn(Mockery::mock(['command' => true]));
         $this->mock(GraphSyncService::class, fn (MockInterface $m) => $m->shouldReceive('lessonPath')->with(0)->andReturn(['prerequisites' => [], 'related_vocabulary' => []]));
 
         $this->artisan('nosql:status')
             ->expectsOutputToContain('MongoDB        OK')
+            ->expectsOutputToContain('Cassandra      OK')
             ->expectsOutputToContain('Redis          OK')
             ->expectsOutputToContain('Elasticsearch  OK')
             ->expectsOutputToContain('Neo4j          OK')
@@ -56,12 +59,14 @@ class NosqlOpsTest extends TestCase
 
     public function test_status_fails_and_names_the_store_that_is_down(): void
     {
+        $this->mock(AdminStore::class, fn ($mock) => $mock->shouldReceive('ping')->andThrow(new \RuntimeException('CQL down')));
         Http::fake(['*' => Http::response('down', 503)]);
         Redis::shouldReceive('connection')->andThrow(new \RuntimeException('redis down'));
         $this->mock(GraphSyncService::class, fn (MockInterface $m) => $m->shouldReceive('lessonPath')->andReturn(null));
 
         $this->artisan('nosql:status')
             ->expectsOutputToContain('Redis          DOWN')
+            ->expectsOutputToContain('Cassandra      DOWN')
             ->expectsOutputToContain('Elasticsearch  DOWN')
             ->expectsOutputToContain('Neo4j          DOWN')
             ->assertFailed();

@@ -1,13 +1,14 @@
 # Kiến trúc hệ thống
 
-Cập nhật: 26/11/2026 (bỏ MySQL, chuyển sang MongoDB — thiết kế CSDL ở tài liệu đồ án cục bộ `docs/nosql/`).
+Cập nhật ngày 13/12/2026. [Thiết kế dữ liệu theo vai trò](role-stores.md) mô tả từng kho dữ liệu, thời hạn cache và cách đồng bộ.
 
 ```text
 Learner Next.js ─┐
                  ├─ same-origin /api rewrite ─ Laravel ─ MongoDB (dữ liệu chính, replica set)
 Admin Next.js ───┘                              ├─ Redis session/cache/queue, leaderboard
-                                                ├─ Neo4j lộ trình học (dựng lại từ MongoDB)
-                                                ├─ Elasticsearch tìm từ vựng (dựng lại từ MongoDB)
+                                                ├─ Neo4j phân công, ghi chú của giáo viên và lộ trình học
+                                                ├─ Cassandra tùy chọn quản trị, thông báo đã đọc và nhật ký theo ngày
+                                                ├─ Elasticsearch tìm từ vựng và lọc nhật ký
                                                 └─ LexiLingo backend/AI
 ```
 
@@ -25,5 +26,5 @@ Admin Next.js ───┘                              ├─ Redis session/cac
   không dựa vào việc ẩn menu.
 
 Chi tiết thiết kế lưu trữ đa mô hình nằm tại
-[`nosql/SCHEMA.md`](nosql/SCHEMA.md); cấu hình production nằm tại
+[thiết kế theo vai trò](role-stores.md). Cấu hình production nằm tại
 [`PRODUCTION_ENV.md`](PRODUCTION_ENV.md).

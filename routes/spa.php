@@ -206,6 +206,7 @@ Route::prefix('api/v1')->group(function (): void {
             Route::put('/admin/operations/quota-policy', [OperationsController::class, 'createQuota']);
             Route::get('/admin/operations/alert-rules', [OperationsController::class, 'rules']);
             Route::put('/admin/operations/alert-rules/{alertRule}', [OperationsController::class, 'updateRule']);
+            Route::get('/admin/operations/audit-days', [OperationsController::class, 'dailyAudits']);
             Route::get('/admin/operations/audit-events', [OperationsController::class, 'audits']);
             Route::get('/admin/audit-logs', [AuditLogController::class, 'index']);
             Route::get('/admin/users', [AdminUserController::class, 'index']);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Backup MongoDB (+Redis, Neo4j) ra thư mục backups/<timestamp>/ — chạy trên host, dùng docker compose.
-# Dùng: scripts/nosql/backup.sh            (chỉ Mongo + Redis, không dừng service)
+# Backup MongoDB, Redis, Cassandra và tùy chọn Neo4j ra thư mục backups/<timestamp>/ — chạy trên host, dùng docker compose.
+# Dùng: scripts/nosql/backup.sh            (Mongo + Redis + Cassandra, không dừng service)
 #       WITH_NEO4J=1 scripts/nosql/backup.sh (Neo4j Community phải dừng khi dump → downtime vài giây)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +27,8 @@ if [ "${WITH_NEO4J:-0}" = "1" ]; then
   $DC run --rm --no-deps -T -v "$PWD/$OUT:/backup" --entrypoint neo4j-admin neo4j database dump neo4j --to-path=/backup
   $DC start neo4j
 fi
-echo 'Cần sao lưu riêng Elasticsearch (preferences, reads) và Neo4j (ghi chú) nếu chưa dump.' >&2
-
+# Hai bảng gốc của Cassandra. Bảng nhật ký dựng lại được từ MongoDB.
+$DC exec -T cassandra cqlsh -e 'COPY english_admin.preferences (space,user_id,settings) TO STDOUT WITH HEADER=true;' > "$OUT/preferences.csv"
+$DC exec -T cassandra cqlsh -e 'COPY english_admin.notification_reads (space,user_id,alert_id,read_at) TO STDOUT WITH HEADER=true;' > "$OUT/notification_reads.csv"
 ( cd "$OUT" && shasum -a 256 * > SHA256SUMS )
 echo "Backup xong: $OUT"; ls -lh "$OUT"

@@ -902,6 +902,35 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "419": { $ref: "#/components/responses/CsrfError" }
         "422": { $ref: "#/components/responses/ValidationError" }
+  /api/v1/admin/operations/audit-days:
+    get:
+      summary: Last 50 audit events for a Vietnam calendar day from Cassandra (super admin)
+      operationId: listDailyAuditEvents
+      security: [{ session: [] }]
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Newest first, with source and day in meta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        action: {type: string}
+                        occurred_at: {type: string, format: date-time}
+                  meta: {type: object}
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { description: Daily audit storage unavailable }
   /api/v1/admin/operations/audit-events:
     get:
       summary: List append-only operations audit events

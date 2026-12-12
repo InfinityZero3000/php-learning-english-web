@@ -9,7 +9,7 @@ các script/truy vấn chạy được nằm ở [`scripts/nosql/`](scripts/nosq
 
 - Laravel 13, PHP 8.5
 - Nginx 1.28, Redis 8 (session/cache/queue/bảng xếp hạng)
-- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (giáo viên và lộ trình), Elasticsearch 8 (quản trị và tìm kiếm từ vựng) — truy vấn mẫu tại [`scripts/nosql/queries/`](scripts/nosql/queries/)
+- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (giáo viên và lộ trình), Cassandra 4.1 (quản trị theo họ cột) và Elasticsearch 8 (tìm kiếm từ vựng, lọc nhật ký) — truy vấn mẫu tại [`scripts/nosql/queries/`](scripts/nosql/queries/)
 - Bootstrap 5.3 qua CDN
 - PHPUnit và Laravel Pint
 
@@ -17,7 +17,7 @@ các script/truy vấn chạy được nằm ở [`scripts/nosql/`](scripts/nosq
 
 Yêu cầu:
 
-- Docker Desktop hoặc Docker Engine có Compose, tối thiểu ~5 GB RAM trống (Elasticsearch 1.5 GB + Neo4j 1 GB + MongoDB).
+- Docker Desktop hoặc Docker Engine có Compose, nên cấp khoảng 8 GB RAM cho Docker khi chạy đồng thời cả năm dịch vụ.
 - Chỉ khi chạy `scripts/nosql/demo-e2e.sh` hoặc test trực tiếp trên máy host: PHP 8.3+ có extension `mongodb`, Composer, `curl`, `lsof`.
 - Chỉ khi chạy giao diện Next.js: Node 22+, `pnpm` (learner) và `npm` (admin).
 
@@ -26,9 +26,10 @@ Yêu cầu:
 ```bash
 git clone https://github.com/InfinityZero3000/php-learning-english-web.git
 cd php-learning-english-web
+git switch feat/nosql-role-integration
 ```
 
-Trong bản cục bộ đã có nhánh, chạy `git switch feat/role-based-nosql`. Nếu dùng máy khác, cần nhận nhánh này từ người giữ mã nguồn.
+Khi nâng cấp, chạy lại `composer install` để cài trình điều khiển CQL.
 
 ### 2. Khởi tạo môi trường
 
@@ -77,7 +78,7 @@ Kiểm tra trạng thái container:
 docker compose ps
 ```
 
-`mongo`, `redis`, `elasticsearch` và `neo4j` phải ở trạng thái healthy. Sau đó mở
+`mongo`, `redis`, `cassandra`, `elasticsearch` và `neo4j` phải ở trạng thái healthy. Sau đó mở
 <http://localhost:8080>. Các công cụ GUI chỉ có trong `compose.yaml` cho local/dev:
 
 | Công cụ | URL | Dùng cho |
@@ -95,16 +96,17 @@ docker compose exec app php artisan db:seed --class=RoleDemoSeeder  # phân côn
 docker compose exec app php artisan nosql:sync-roles                 # đồ thị giáo viên và báo cáo admin
 docker compose exec app php artisan nosql:sync-graph                 # Mongo -> Neo4j
 docker compose exec app php artisan nosql:index-search --fresh       # Mongo -> Elasticsearch
-docker compose exec app php artisan nosql:status                     # 4 dòng OK/DOWN, thoát mã 1 nếu có CSDL không phản hồi
+docker compose exec app php artisan nosql:status                     # 5 dòng OK/DOWN, thoát mã 1 nếu có CSDL không phản hồi
 ```
 
-Các cổng CSDL/GUI chỉ mở trên `127.0.0.1` (không ra mạng LAN) vì Mongo/Redis/Elasticsearch không bật xác thực ở môi trường dev.
+Các cổng CSDL/GUI chỉ mở trên `127.0.0.1` (không ra mạng LAN) vì Mongo/Redis/Cassandra/Elasticsearch không bật xác thực ở môi trường dev.
 
 | Dịch vụ | Cổng host | Ghi chú |
 |---|---|---|
 | App (nginx) | 8080 | `APP_PORT` |
 | MongoDB | 27017 | `FORWARD_MONGO_PORT` |
 | Redis | 6379 | `FORWARD_REDIS_PORT` |
+| Cassandra CQL | 9042 | `FORWARD_CASSANDRA_PORT` |
 | Elasticsearch | 9200 | `FORWARD_ES_PORT` |
 | Neo4j HTTP / Bolt | 7474 / 7687 | `FORWARD_NEO4J_*`; user `neo4j`, mật khẩu `secretpass` (`NEO4J_PASSWORD`) |
 | mongo-express / Redis Commander | 8082 / 8083 | `MONGO_EXPRESS_PORT` / `REDIS_COMMANDER_PORT` |
@@ -120,23 +122,33 @@ cd admin-frontend && npm ci && npm run dev       # http://localhost:3001
 
 Đăng nhập admin yêu cầu Google OAuth và email nằm trong `ADMIN_GOOGLE_EMAILS` / `SUPER_ADMIN_GOOGLE_EMAILS`; tài khoản `admin@example.com` chỉ dùng cho API/test, không qua được cổng admin web. Learner/teacher đăng nhập bằng email + mật khẩu ở trên.
 
-### Demo 4 CSDL một lệnh
+### Kiểm tra tính năng quản trị
+
+Sau khi tạo dữ liệu mẫu, mở **Nhật ký hệ thống** (`/audit-logs`) bằng tài khoản super admin. Chọn ngày theo giờ Việt Nam và bấm **Xem nhật ký**. API đọc tối đa 50 thao tác mới nhất từ Cassandra. Tìm ngày có dữ liệu bằng `SELECT DISTINCT space, day_key FROM english_admin.audit_by_day;` trong cqlsh.
+
+```bash
+docker compose exec -T cassandra cqlsh < scripts/nosql/queries/queries.cassandra.cql
+```
+
+Bốn mô hình chính là tài liệu (MongoDB), đồ thị (Neo4j), họ cột (Cassandra) và khóa/giá trị (Redis). Elasticsearch bổ sung chức năng tìm kiếm. Xem [cách chuyển dữ liệu từ bản cũ](docs/role-stores.md#chuyển-dữ-liệu).
+
+### Demo năm dịch vụ bằng một lệnh
 
 ```bash
 scripts/nosql/demo-e2e.sh                            # cổng mặc định
 FORWARD_MONGO_PORT=27018 scripts/nosql/demo-e2e.sh   # nếu máy đã có mongod chiếm cổng 27017
 ```
 
-Script khởi động 4 CSDL, migrate, seed, đồng bộ Neo4j/Elasticsearch, chạy truy vấn mẫu và test E2E; dừng với thông báo rõ nếu thiếu công cụ hoặc một CSDL không lên trong thời hạn chờ.
+Script khởi động 5 dịch vụ, migrate, seed, đồng bộ Neo4j/Cassandra/Elasticsearch, chạy truy vấn mẫu và test E2E; dừng với thông báo rõ nếu thiếu công cụ hoặc một CSDL không lên trong thời hạn chờ.
 Script chạy PHP **trên máy host**, đọc cổng/mật khẩu từ biến môi trường của shell (không đọc `.env`), nên khi đổi cổng hãy truyền biến như ví dụ trên.
 Bước cuối (`PolyglotLiveE2ETest`) xoá và dựng lại key Redis tuần, đồ thị Neo4j và index Elasticsearch; chạy lại seed + sync (hai dòng trên) để có lại dữ liệu demo đầy đủ.
 
 Lưu ý khi demo:
 
 - **MongoDB bắt buộc là replica set** (app dùng transaction/`lockForUpdate`); `mongod` standalone sẽ làm hàng trăm test lỗi `Transaction numbers are only allowed on a replica set member`. Test trong container dùng `mongo:27017`; test trên host dùng `MONGODB_URI=mongodb://127.0.0.1:<cổng>/?directConnection=true`.
-- Service `scheduler` chạy `schedule:work` và đồng bộ Elasticsearch + Neo4j từ MongoDB **mỗi 5 phút** (`NOSQL_SYNC_SCHEDULE=true`). Từ vựng/bài học vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 5 phút; cần ngay thì chạy `nosql:index-search` và `nosql:sync-graph`. Từ vựng đã xoá chỉ biến mất khỏi index khi chạy `nosql:index-search --fresh`.
+- Service `scheduler` chạy `schedule:work` và đồng bộ Cassandra, Elasticsearch và Neo4j từ MongoDB **mỗi 5 phút** (`NOSQL_SYNC_SCHEDULE=true`). Từ vựng/bài học vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 5 phút; cần ngay thì chạy `nosql:index-search` và `nosql:sync-graph`. Từ vựng đã xoá chỉ biến mất khỏi index khi chạy `nosql:index-search --fresh`.
 - Service `queue` chạy job Redis (vd. admin bấm import); thiếu nó, job nằm im trong hàng đợi.
-- Production (Fly.io) chỉ có MongoDB Atlas + Redis; Elasticsearch và Neo4j chỉ có ở môi trường dev/demo, khi đó tìm kiếm tự rơi về Mongo và đường đi bài học trả `unavailable`.
+- Nếu chỉ dùng MongoDB Atlas và Redis, đặt `NOSQL_ROLE_STORES=false` và `NOSQL_SYNC_SCHEDULE=false`; Cassandra, Elasticsearch và Neo4j chỉ có ở môi trường dev/demo, khi đó tìm kiếm tự rơi về Mongo và đường đi bài học trả `unavailable`.
 - Backup/restore/import/export: [`scripts/nosql/BACKUP_RESTORE.md`](scripts/nosql/BACKUP_RESTORE.md).
 
 ### 5. Làm việc hằng ngày
@@ -153,7 +165,7 @@ Dừng project mà vẫn giữ database:
 docker compose down
 ```
 
-Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MongoDB/Redis/Neo4j/Elasticsearch local.
+Không dùng `docker compose down -v` trừ khi muốn xóa toàn bộ dữ liệu MongoDB/Redis/Neo4j/Cassandra/Elasticsearch local.
 
 Các điểm kiểm tra:
 
@@ -238,7 +250,7 @@ biết chi tiết từng folder.
 - `frontend/`: giao diện learner Next.js.
 - `admin-frontend/`: giao diện admin và super admin Next.js.
 - `routes`: điểm vào web và API.
-- `scripts/nosql/`: demo E2E, backup/restore/import/export và truy vấn mẫu cho 4 CSDL.
+- `scripts/nosql/`: demo E2E, backup/restore/import/export và truy vấn mẫu cho 5 dịch vụ.
 - `docs/nosql/` (chỉ có trên máy, bị `.gitignore`): tài liệu đồ án — PLAN, SCHEMA, SRS, báo cáo.
 - `docs/USER_GUIDE.md`: hướng dẫn learner, teacher, admin và super admin.
 - `docs/architecture.md`: ranh giới hệ thống và luồng dữ liệu.
@@ -249,8 +261,8 @@ Controller, Form Request, Policy, Resource và Service chỉ được tạo khi 
 
 ## Xử lý lỗi thường gặp
 
-- **Cổng bị chiếm (8080, 27017, 6379, 9200, 7474, 7687, 8082, 8083):** đổi `APP_PORT`, `FORWARD_MONGO_PORT`, `FORWARD_REDIS_PORT`, `FORWARD_ES_PORT`, `FORWARD_NEO4J_HTTP_PORT`, `FORWARD_NEO4J_BOLT_PORT`, `MONGO_EXPRESS_PORT` hoặc `REDIS_COMMANDER_PORT` trong `.env`, rồi chạy lại Compose.
-- **Elasticsearch/Neo4j chưa healthy:** hai dịch vụ này khởi động chậm (30-60 giây) và cần RAM; chờ rồi chạy `docker compose exec app php artisan nosql:status`.
+- **Cổng bị chiếm (8080, 27017, 6379, 9042, 9200, 7474, 7687, 8082, 8083):** đổi `APP_PORT`, `FORWARD_MONGO_PORT`, `FORWARD_REDIS_PORT`, `FORWARD_CASSANDRA_PORT`, `FORWARD_ES_PORT`, `FORWARD_NEO4J_HTTP_PORT`, `FORWARD_NEO4J_BOLT_PORT`, `MONGO_EXPRESS_PORT` hoặc `REDIS_COMMANDER_PORT` trong `.env`, rồi chạy lại Compose.
+- **Cassandra/Elasticsearch/Neo4j chưa healthy:** các dịch vụ này có thể mất vài phút để khởi động và cần RAM; chờ rồi chạy `docker compose exec app php artisan nosql:status`.
 - **Thiếu application key:** chạy `docker compose exec app php artisan key:generate`.
 - **Không kết nối MongoDB:** kiểm tra `docker compose ps`; `mongo` phải healthy và `MONGODB_URI` trỏ `mongo` (replica set `rs0`).
 - **Không ghi được storage:** chạy `docker compose exec app chmod -R ug+rw storage bootstrap/cache`.
@@ -260,7 +272,7 @@ Controller, Form Request, Policy, Resource và Service chỉ được tạo khi 
 ## Trạng thái triển khai
 
 Auth/profile, catalog, quiz, progress, FSRS, learning session, teacher,
-admin/super-admin, tích hợp đa mô hình NoSQL (MongoDB, Redis, Neo4j, Elasticsearch)
+admin/super-admin, tích hợp đa mô hình NoSQL (MongoDB, Redis, Neo4j, Cassandra, Elasticsearch)
 và hai giao diện Next.js đã có implementation và test.
 OpenAPI đã đồng bộ với runtime (parity hai chiều được `ApiContractParityTest`
 khoá). Các việc còn lại trước release là smoke test theo

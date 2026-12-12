@@ -8,14 +8,17 @@ use App\Models\Enrollment;
 use App\Models\LearningAssistanceResult;
 use App\Models\LearningEvent;
 use App\Models\Lesson;
+use App\Models\OperationsAudit;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Vocabulary;
+use App\Services\AdminStore;
 use App\Services\GraphSyncService;
 use App\Services\LeaderboardService;
 use Database\Seeders\CatalogSeeder;
 use Database\Seeders\LessonQuizSeeder;
 use Database\Seeders\MongoSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
@@ -24,10 +27,11 @@ use Tests\TestCase;
 use Throwable;
 
 /**
- * Kiểm thử End-to-End (E2E) thực tế trên cả 4 CSDL sống (không mock):
+ * Kiểm thử End-to-End (E2E) thực tế trên 5 dịch vụ thật:
  * - MongoDB 8 (Replica Set rs0)
  * - Redis 8 (ZSET Leaderboard + HyperLogLog DAU + Health ping)
  * - Neo4j 5 (Bolt protocol: nosql:sync-graph + Cypher traversal /lessons/{id}/path)
+ * - Cassandra 4.1 (nhật ký theo ngày Việt Nam)
  * - Elasticsearch 8 (REST: nosql:index-search --fresh + Fuzzy search + Edge-Ngram suggest)
  */
 class PolyglotLiveE2ETest extends TestCase
@@ -38,13 +42,14 @@ class PolyglotLiveE2ETest extends TestCase
 
         $requireLive = (bool) env('NOSQL_LIVE_E2E', false);
         if (! $requireLive && ! $this->allAuxiliaryStoresReachable()) {
-            $this->markTestSkipped('Đặt NOSQL_LIVE_E2E=1 (cùng Redis, Neo4j, Elasticsearch đang chạy) để chạy kiểm thử E2E 4 CSDL thật.');
+            $this->markTestSkipped('Đặt NOSQL_LIVE_E2E=1 (cùng Redis, Neo4j, Cassandra, Elasticsearch đang chạy) để chạy kiểm thử E2E 5 dịch vụ.');
         }
     }
 
     private function allAuxiliaryStoresReachable(): bool
     {
         try {
+            app(AdminStore::class)->ping();
             Redis::connection()->command('ping');
             $esHost = rtrim((string) config('services.elasticsearch.host'), '/');
             if (! Http::timeout(2)->connectTimeout(1)->get($esHost.'/_cluster/health')->successful()) {
@@ -57,6 +62,29 @@ class PolyglotLiveE2ETest extends TestCase
             return true;
         } catch (Throwable) {
             return false;
+        }
+    }
+
+    public function test_cassandra_day_boundary_order_limit_and_replay(): void
+    {
+        config(['services.nosql.space' => 'audit_test_'.Str::random(16)]);
+        $store = app(AdminStore::class);
+        $store->prepare();
+        try {
+            $start = Carbon::parse('2026-11-14T17:00:00Z');
+            foreach (range(-1, 50) as $second) {
+                OperationsAudit::create(['action' => "demo.$second", 'occurred_at' => $start->copy()->addSeconds($second)]);
+            }
+            $this->assertSame(52, $store->syncDaily());
+            $store->syncDaily();
+            $this->assertCount(1, $store->daily('2026-11-14'));
+            $events = $store->daily('2026-11-15');
+            $this->assertCount(50, $events);
+            $this->assertSame('demo.50', $events[0]['action']);
+            $this->assertSame('demo.1', $events[49]['action']);
+        } finally {
+            $store->removeDay('2026-11-14');
+            $store->removeDay('2026-11-15');
         }
     }
 

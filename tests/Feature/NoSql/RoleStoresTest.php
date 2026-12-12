@@ -13,6 +13,7 @@ use App\Models\TeacherAssignment;
 use App\Models\Topic;
 use App\Models\User;
 use App\Services\AdminStore;
+use App\Services\AuditSearch;
 use App\Services\GraphSyncService;
 use App\Services\RoleStores;
 use App\Services\TeacherGraph;
@@ -49,21 +50,34 @@ class RoleStoresTest extends TestCase
     public function test_no_silent_mongo_write_when_admin_store_is_down(): void
     {
         config(['services.nosql.role_stores' => true]);
-        Http::fake(['*' => Http::response([], 503)]);
+        $this->mock(AdminStore::class, fn ($mock) => $mock->shouldReceive('savePreferences')->once()->andThrow(new \RuntimeException('Cassandra offline')));
         $this->actingAs($this->user('admin'))->putJson('/api/v1/admin/preferences', [
             'notifications' => ['operational' => true], 'ui' => ['compact_sidebar' => false],
         ])->assertStatus(503);
         $this->assertDatabaseCount('admin_preferences', 0);
     }
 
+    public function test_daily_audit_requires_operations_permission_and_valid_day(): void
+    {
+        config(['services.nosql.role_stores' => true]);
+        $path = '/api/v1/admin/operations/audit-days?date=';
+        $this->actingAs($this->user('admin'))->getJson($path.'2026-12-12')->assertForbidden();
+        $this->actingAs($this->user('super_admin'))->getJson($path.'2026-02-30')->assertUnprocessable();
+        $this->mock(AdminStore::class, fn ($mock) => $mock->shouldReceive('daily')->once()
+            ->with('2026-12-12')->andThrow(new \RuntimeException('CQL down')));
+        $this->getJson($path.'2026-12-12')->assertStatus(503);
+    }
+
     public function test_live_role_stores_and_scoped_cleanup(): void
     {
         if (! env('ROLE_STORES_LIVE')) {
-            $this->markTestSkipped('Set ROLE_STORES_LIVE=1 to test real Neo4j, Redis and Elasticsearch.');
+            $this->markTestSkipped('Set ROLE_STORES_LIVE=1 to test real Neo4j, Cassandra, Redis and Elasticsearch.');
         }
         $space = 'roles_test_'.Str::lower(Str::random(12));
         config(['services.nosql.role_stores' => true, 'services.nosql.space' => $space, 'cache.default' => 'redis']);
         $admin = app(AdminStore::class);
+        $search = app(AuditSearch::class);
+        $today = now('Asia/Ho_Chi_Minh')->toDateString();
         $teacher = $this->user('teacher');
         $learner = $this->user('learner');
         $operator = $this->user('super_admin');
@@ -72,6 +86,10 @@ class RoleStoresTest extends TestCase
         OperationsAudit::create(['action' => 'lesson.created', 'occurred_at' => now(), 'actor_id' => $operator->id]);
         AuditLog::create(['action' => 'USER_LOCKED', 'resource' => 'Account']);
         try {
+            // A setting from the previous Elasticsearch deployment wins over the older Mongo copy.
+            $url = rtrim(config('services.elasticsearch.host'), '/').'/'.$search->index('preferences');
+            Http::put($url.'/_doc/'.$operator->id, ['user_id' => $operator->id,
+                'settings' => ['notifications' => ['operational' => false], 'ui' => []]])->throw();
             InterventionNote::create([
                 'teacher_id' => $teacher->id, 'learner_id' => $learner->id, 'note' => 'Đã nhập',
             ]);
@@ -82,6 +100,8 @@ class RoleStoresTest extends TestCase
                 'user_id' => $operator->id, 'supervision_alert_id' => $alert->id, 'read_at' => now(),
             ]);
             $this->artisan('nosql:sync-roles --import-legacy')->assertSuccessful();
+            $this->assertFalse($admin->preferences($operator->id)['notifications']['operational']);
+            $this->assertSame([], $admin->readIds($teacher->id, [$alert->id]));
             $this->assertSame([$alert->id], $admin->readIds($operator->id, [$alert->id]));
             $this->assertSame('Đã nhập', app(TeacherGraph::class)->notes($learner->id)[0]['note']);
             $this->actingAs($teacher)->postJson('/api/v1/teacher/intervention-notes', [
@@ -102,6 +122,9 @@ class RoleStoresTest extends TestCase
             $this->getJson('/api/v1/admin/notifications')->assertJsonPath('data.0.read', true);
             $this->artisan('nosql:sync-roles --import-legacy')->assertSuccessful();
             $this->getJson('/api/v1/admin/preferences')->assertOk()->assertJsonPath('data.ui.compact_sidebar', true);
+            $this->getJson('/api/v1/admin/operations/audit-days?date='.$today)->assertOk()
+                ->assertJsonPath('meta.source', 'cassandra')->assertJsonCount(2, 'data');
+            $this->assertSame([], $admin->daily('2000-01-01'));
             $this->getJson('/api/v1/admin/operations')->assertOk()->assertJsonPath('data.audit_summary.indexed', 2);
             $this->getJson('/api/v1/admin/operations/audit-events?action=lesson.created')->assertOk()
                 ->assertJsonPath('meta.source', 'elasticsearch')->assertJsonCount(1, 'data');
@@ -116,8 +139,10 @@ class RoleStoresTest extends TestCase
             $this->assertSame([], app(TeacherGraph::class)->notes($learner->id));
             $this->assertSame([], $admin->preferences($operator->id)['ui']);
         } finally {
+            $admin->forget($operator->id);
+            $admin->removeDay($today);
             foreach (['preferences', 'reads', 'audits'] as $kind) {
-                Http::delete(rtrim(config('services.elasticsearch.host'), '/').'/'.$admin->index($kind));
+                Http::delete(rtrim(config('services.elasticsearch.host'), '/').'/'.$search->index($kind));
             }
             app(GraphSyncService::class)->client()->run('MATCH (n {space:$space}) DETACH DELETE n', compact('space'));
         }

@@ -4,7 +4,9 @@ namespace App\Console\Commands;
 
 use App\Models\AdminPreference;
 use App\Models\InterventionNote;
+use App\Models\User;
 use App\Services\AdminStore;
+use App\Services\AuditSearch;
 use App\Services\RoleStores;
 use App\Services\TeacherGraph;
 use Illuminate\Console\Command;
@@ -14,11 +16,11 @@ use MongoDB\BSON\UTCDateTime;
 
 class SyncRoles extends Command
 {
-    protected $signature = 'nosql:sync-roles {--import-legacy : Copy existing Mongo notes, settings and receipts once}';
+    protected $signature = 'nosql:sync-roles {--import-legacy : Import MongoDB notes and old settings and receipts from Elasticsearch and MongoDB}';
 
     protected $description = 'Prepare role stores, purge deleted accounts and refresh derived teacher/admin data';
 
-    public function handle(TeacherGraph $teacher, AdminStore $admin): int
+    public function handle(TeacherGraph $teacher, AdminStore $admin, AuditSearch $search): int
     {
         if (! RoleStores::enabled()) {
             $this->error('NOSQL_ROLE_STORES disabled.');
@@ -28,6 +30,23 @@ class SyncRoles extends Command
         $teacher->prepare();
         $admin->prepare();
         if ($this->option('import-legacy')) {
+            // Newer Elasticsearch settings take precedence over the original MongoDB snapshot.
+            foreach (['preferences', 'reads'] as $kind) {
+                $copied = 0;
+                foreach ($search->legacy($kind) as $doc) {
+                    $user = User::find($doc['user_id']);
+                    if (! $user || str_ends_with((string) $user->email, '@example.invalid')) {
+                        continue;
+                    }
+                    if ($kind === 'reads') {
+                        $admin->markRead($user->id, $doc['alert_id'], true, $doc['read_at']);
+                    } else {
+                        $admin->savePreferences($user->id, $doc['settings'], true);
+                    }
+                    $copied++;
+                }
+                $this->line("Legacy $kind processed: $copied");
+            }
             $max = (int) InterventionNote::max('id');
             DB::connection('mongodb')->getCollection('counters')->updateOne(
                 ['_id' => 'intervention_notes'], ['$max' => ['seq' => $max]], ['upsert' => true],
@@ -47,7 +66,9 @@ class SyncRoles extends Command
         foreach ($teacher->sync() as $edge => $count) {
             $this->line("$edge $count");
         }
-        $this->line('Admin audits '.$admin->syncAudits());
+        $this->line('Cassandra daily audits '.$admin->syncDaily());
+        $search->prepare();
+        $this->line('Elasticsearch indexed audits '.$search->syncAudits());
 
         return self::SUCCESS;
     }

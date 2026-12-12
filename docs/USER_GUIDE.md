@@ -26,6 +26,8 @@ Teacher không có quyền xem learner ngoài scope.
 - Admin đăng nhập qua Google admin entry đã whitelist rồi quản lý course,
   lesson, level, topic, vocabulary, deck, quiz, import, user và báo cáo tổng hợp.
 - Super admin có thêm Roles & Teacher Scope, Operations và Audit Trail.
+- Mở **Nhật ký hệ thống** (`/audit-logs`) bằng tài khoản super admin. Chọn ngày theo giờ Việt Nam rồi bấm **Xem nhật ký** để đọc tối đa 50 thao tác gần nhất từ Cassandra. Dữ liệu đồng bộ mỗi 5 phút. Chọn **Tìm trong toàn bộ nhật ký** để lọc theo thao tác trên nhiều ngày.
+- Cassandra lưu tùy chọn giao diện, cách nhận thông báo và trạng thái đã đọc của từng quản trị viên.
 - Import chạy server-to-server theo checkpoint. Không reset production hoặc
   thay đổi quota/role nếu chưa xác nhận rollback và quyền phù hợp.
 
@@ -40,5 +42,4 @@ Teacher không có quyền xem learner ngoài scope.
 - AI/import/listening lỗi upstream: kiểm tra biến môi trường và health trước;
   không đưa secret vào ảnh chụp hoặc log hỗ trợ.
 
-Thiết kế CSDL và trạng thái triển khai mới nhất nằm tại
-[`nosql/SCHEMA.md`](nosql/SCHEMA.md) và [`nosql/PLAN.md`](nosql/PLAN.md).
+Xem [thiết kế và cách kiểm tra năm dịch vụ dữ liệu](role-stores.md).

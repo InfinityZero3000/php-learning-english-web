@@ -16,12 +16,14 @@ services:
         condition: service_healthy
       mongo:
         condition: service_healthy
+      cassandra:
+        condition: service_healthy
       elasticsearch:
         condition: service_healthy
       neo4j:
         condition: service_healthy
 
-  # Chạy `schedule:run` mỗi phút: supervision:evaluate + đồng bộ Elasticsearch/Neo4j từ MongoDB.
+  # Chạy `schedule:run` mỗi phút: supervision:evaluate + đồng bộ Neo4j, Cassandra và Elasticsearch từ MongoDB.
   scheduler:
     build:
       context: .
@@ -41,6 +43,8 @@ services:
       redis:
         condition: service_healthy
       mongo:
+        condition: service_healthy
+      cassandra:
         condition: service_healthy
       elasticsearch:
         condition: service_healthy
@@ -154,7 +158,30 @@ services:
       mongo:
         condition: service_healthy
 
-  # Elasticsearch: quản trị, nhật ký và tìm kiếm từ vựng
+  # Cassandra: cấu hình quản trị, thông báo đã đọc và nhật ký theo ngày
+  cassandra:
+    image: cassandra:4.1
+    environment:
+      CASSANDRA_CLUSTER_NAME: english-nosql
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 100M
+    ports:
+      - "127.0.0.1:${FORWARD_CASSANDRA_PORT:-9042}:9042"
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1500M
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null"]
+      interval: 20s
+      timeout: 12s
+      retries: 12
+      start_period: 60s
+
+  # Elasticsearch: chỉ mục tìm kiếm nhật ký và từ vựng
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
     environment:
@@ -200,5 +227,6 @@ services:
 volumes:
   redis-data:
   mongo-data:
+  cassandra-data:
   es-data:
   neo4j-data:

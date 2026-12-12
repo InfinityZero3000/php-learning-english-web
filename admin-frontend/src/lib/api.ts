@@ -72,7 +72,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return res.text() as unknown as T;
 }
 
+export type DailyAudit = { id: string; action: string; occurred_at: string };
+
 export const operations = {
+  dailyAudits: (date: string) => request<{ data: DailyAudit[] }>(
+    '/api/v1/admin/operations/audit-days?date=' + encodeURIComponent(date),
+  ).then(({ data }) => data),
   overview: () => request<{ data: OperationsOverview }>('/api/v1/admin/operations').then(({ data }) => data),
   probe: (service: string) => request<{ data: ServiceProbe }>('/api/v1/admin/operations/service-probes', {
     method: 'POST',

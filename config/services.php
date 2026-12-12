@@ -60,6 +60,12 @@ return [
         'ai_retry_delay_ms' => (int) env('LEXILINGO_AI_RETRY_DELAY_MS', 200),
         'max_audio_kb' => (int) env('LEXILINGO_MAX_AUDIO_KB', 10240),
     ],
+    'cassandra' => [
+        'host' => env('CASSANDRA_HOST', 'cassandra'),
+        'port' => (int) env('CASSANDRA_PORT', 9042),
+        'username' => (string) env('CASSANDRA_USERNAME', ''),
+        'password' => (string) env('CASSANDRA_PASSWORD', ''),
+    ],
     'elasticsearch' => [
         'host' => env('ELASTICSEARCH_HOST', 'http://elasticsearch:9200'),
     ],

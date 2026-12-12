@@ -12,6 +12,7 @@ use App\Models\QuotaPolicy;
 use App\Models\SupervisionAlert;
 use App\Models\User;
 use App\Services\AdminStore;
+use App\Services\AuditSearch;
 use App\Services\RoleStores;
 use App\Support\ApiResponse;
 use App\Support\RecentGoogleAdmin;
@@ -30,7 +31,7 @@ class OperationsController extends Controller
         $summary = null;
         if (RoleStores::enabled()) {
             try {
-                $summary = app(AdminStore::class)->breakdown();
+                $summary = app(AuditSearch::class)->breakdown();
             } catch (\Throwable) {
                 logger()->warning('Admin audit breakdown unavailable.');
             }
@@ -190,6 +191,18 @@ class OperationsController extends Controller
     }
 
     /** Prefer indexed pagination, hydrate authorized records from their transactional source. */
+    public function dailyAudits(Request $request, AdminStore $admin): JsonResponse
+    {
+        $this->authorizeOperations($request);
+        $day = $request->validate(['date' => ['required', 'date_format:Y-m-d']])['date'];
+        abort_unless(RoleStores::enabled(), 503, 'Daily audit storage disabled.');
+
+        return ApiResponse::success(
+            RoleStores::required('Cassandra', fn () => $admin->daily($day)),
+            meta: ['source' => 'cassandra', 'date' => $day, 'timezone' => 'Asia/Ho_Chi_Minh', 'limit' => 50],
+        );
+    }
+
     public function audits(Request $request): JsonResponse
     {
         $this->authorizeOperations($request);
@@ -209,7 +222,7 @@ class OperationsController extends Controller
         $indexed = null;
         if (RoleStores::enabled()) {
             try {
-                $indexed = app(AdminStore::class)->auditPage($data, $currentPage, $perPage);
+                $indexed = app(AuditSearch::class)->auditPage($data, $currentPage, $perPage);
             } catch (\Throwable) {
                 logger()->warning('Admin audit index unavailable, using MongoDB.');
             }

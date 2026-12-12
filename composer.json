@@ -12,6 +12,7 @@
         "laravel/tinker": "^3.0",
         "laudis/neo4j-php-client": "^3.6",
         "mongodb/laravel-mongodb": "^5.11",
+        "mroosz/php-cassandra": "^1.2",
         "opis/json-schema": "^2.6",
         "phpoffice/phpspreadsheet": "^5.9",
         "predis/predis": "^3.8",

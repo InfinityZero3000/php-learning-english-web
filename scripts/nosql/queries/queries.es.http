@@ -92,3 +92,14 @@ Content-Type: application/json
 { "size": 0,
   "query": { "term": { "topic_id": 1 } },
   "aggs": { "keywords": { "significant_terms": { "field": "tags", "size": 5 } } } }
+
+### C1. Lọc sự kiện khóa tài khoản theo ngày Việt Nam trong chỉ mục nhật ký
+### Thay tiền tố english_learning theo MONGODB_DATABASE. Chạy nosql:sync-roles trước.
+GET {{es}}/english_learning_admin_audits/_search
+Content-Type: application/json
+
+{ "size": 10, "sort": [{ "occurred_at": "desc" }, { "sort_key": "asc" }],
+  "query": { "bool": { "filter": [
+    { "term": { "action": "user.locked" } },
+    { "range": { "occurred_at": { "gte": "2026-11-15T00:00:00+07:00", "lt": "2026-11-16T00:00:00+07:00" } } }
+  ] } } }

@@ -23,7 +23,7 @@ class ContentOperationsController extends Controller
         $user = $request->user()->id;
         $alerts = SupervisionAlert::query()->latest('detected_at')->limit(100)->get();
         $readIds = RoleStores::enabled()
-            ? RoleStores::required('Elasticsearch', fn () => $this->store->readIds($user, $alerts->modelKeys()))
+            ? RoleStores::required('Cassandra', fn () => $this->store->readIds($user, $alerts->modelKeys()))
             : DB::table('admin_notification_reads')->where('user_id', $user)->pluck('supervision_alert_id')->all();
         $alerts = $alerts->map(
             fn (SupervisionAlert $alert): array => [
@@ -45,7 +45,7 @@ class ContentOperationsController extends Controller
     {
         $this->content($request);
         if (RoleStores::enabled()) {
-            RoleStores::required('Elasticsearch', fn () => $this->store->markRead($request->user()->id, $supervisionAlert->id));
+            RoleStores::required('Cassandra', fn () => $this->store->markRead($request->user()->id, $supervisionAlert->id));
 
             return ApiResponse::success(['id' => $supervisionAlert->id, 'read' => true]);
         }
@@ -67,7 +67,7 @@ class ContentOperationsController extends Controller
     {
         $this->content($request);
         if (RoleStores::enabled()) {
-            return ApiResponse::success(RoleStores::required('Elasticsearch', fn () => $this->store->preferences($request->user()->id)));
+            return ApiResponse::success(RoleStores::required('Cassandra', fn () => $this->store->preferences($request->user()->id)));
         }
         $preference = AdminPreference::query()->firstOrCreate(
             ['user_id' => $request->user()->id],
@@ -87,7 +87,7 @@ class ContentOperationsController extends Controller
             'ui.compact_sidebar' => ['sometimes', 'boolean'],
         ]);
         if (RoleStores::enabled()) {
-            RoleStores::required('Elasticsearch', fn () => $this->store->savePreferences($request->user()->id, $data));
+            RoleStores::required('Cassandra', fn () => $this->store->savePreferences($request->user()->id, $data));
 
             return ApiResponse::success($data);
         }
