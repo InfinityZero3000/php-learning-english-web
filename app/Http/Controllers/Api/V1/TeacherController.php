@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Vocabulary;
 use App\Services\DashboardCache;
 use App\Services\LearnerProgressSummary;
+use App\Services\RealtimeNotificationService;
 use App\Services\RoleStores;
 use App\Services\TeacherGraph;
 use App\Support\ApiResponse;
@@ -274,6 +275,15 @@ class TeacherController extends Controller
                 throw $exception;
             }
         }
+
+        app(RealtimeNotificationService::class)->publish($learner->id, [
+            'title' => 'Bài tập mới từ giáo viên',
+            'message' => $assignment->lesson?->title
+                ? "Bạn được giao bài học: {$assignment->lesson->title}"
+                : 'Bạn có một bài tập từ vựng mới.',
+            'type' => 'TEACHER_ASSIGNMENT',
+            'deepLink' => '/assignments',
+        ]);
 
         return ApiResponse::success(['type' => 'assignment', ...$assignment->toArray()], status: 201);
     }

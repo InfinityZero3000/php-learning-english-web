@@ -99,6 +99,17 @@ export const operations = {
     Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== '') q.set(key === 'perPage' ? 'per_page' : key, String(value)); });
     return request<{ data: AuditEvent[]; meta: PageMeta }>(`/api/v1/admin/operations/audit-events?${q}`);
   },
+  backups: () => request<{ data: MongoBackup[] }>('/api/v1/admin/operations/backups').then(({ data }) => data),
+  createBackup: () =>
+    request<{ data: MongoBackup }>('/api/v1/admin/operations/backups', {
+      method: 'POST',
+      headers: { 'X-Request-ID': crypto.randomUUID() },
+    }).then(({ data }) => data),
+  restoreBackup: (backupId: string) =>
+    request<{ data: MongoRestoreResult }>(`/api/v1/admin/operations/backups/${encodeURIComponent(backupId)}/restore`, {
+      method: 'POST',
+      headers: { 'X-Request-ID': crypto.randomUUID() },
+    }).then(({ data }) => data),
 };
 
 export type OperationsOverview = { features: Record<string, boolean>; services: Record<string, boolean>; open_alerts: number };
@@ -108,6 +119,8 @@ export type AlertRule = { id: number; rule_key: string; version: number; enabled
 export type AuditEvent = { id: number; action: string; target_type?: string | null; target_id?: string | null; actor?: Pick<AdminUser, 'id' | 'name' | 'email'> | null; occurred_at: string };
 export type ContractStatus = { trace_cag: { version: string; sha256: string | null } };
 export type OperationsUsage = { last_24_hours: number; last_30_days: number; degraded_30_days: number };
+export type MongoBackup = { id: string; database: string; created_at: string; total_documents: number; total_bytes: number; collections: number };
+export type MongoRestoreResult = { id: string; restored_at: string; collections: Array<{ collection: string; before: number; after: number }> };
 
 // Auth
 let adminSession: Promise<User> | undefined;

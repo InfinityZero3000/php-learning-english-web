@@ -140,6 +140,7 @@ Route::prefix('api/v1')->group(function (): void {
         Route::post('/fsrs/preview', [FsrsController::class, 'preview']);
         Route::post('/fsrs/review', [FsrsController::class, 'review']);
         Route::get('/notifications', [LearnerToolsController::class, 'notifications']);
+        Route::get('/notifications/stream', [LearnerToolsController::class, 'notificationsStream']);
         Route::post('/notifications/read-all', [LearnerToolsController::class, 'readAllNotifications']);
         Route::post('/notifications/{key}/read', [LearnerToolsController::class, 'readNotification']);
         Route::get('/flashcards/recommendations', [LearnerToolsController::class, 'recommendations']);
@@ -207,6 +208,9 @@ Route::prefix('api/v1')->group(function (): void {
             Route::get('/admin/operations/alert-rules', [OperationsController::class, 'rules']);
             Route::put('/admin/operations/alert-rules/{alertRule}', [OperationsController::class, 'updateRule']);
             Route::get('/admin/operations/audit-events', [OperationsController::class, 'audits']);
+            Route::get('/admin/operations/backups', [OperationsController::class, 'backups']);
+            Route::post('/admin/operations/backups', [OperationsController::class, 'createBackup']);
+            Route::post('/admin/operations/backups/{backupId}/restore', [OperationsController::class, 'restoreBackup']);
             Route::get('/admin/audit-logs', [AuditLogController::class, 'index']);
             Route::get('/admin/users', [AdminUserController::class, 'index']);
             Route::post('/admin/users', [AdminUserController::class, 'store']);

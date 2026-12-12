@@ -912,6 +912,40 @@ paths:
         "200": { $ref: "#/components/responses/CollectionResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/admin/operations/backups:
+    get:
+      summary: List MongoDB backups
+      operationId: listOperationsBackups
+      security: [{ session: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Create a MongoDB backup snapshot
+      operationId: createOperationsBackup
+      security: [{ session: [], csrf: [] }]
+      responses:
+        "201": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "419": { $ref: "#/components/responses/CsrfError" }
+  /api/v1/admin/operations/backups/{backupId}/restore:
+    post:
+      summary: Restore a MongoDB backup snapshot
+      operationId: restoreOperationsBackup
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - name: backupId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "419": { $ref: "#/components/responses/CsrfError" }
+        "428": { $ref: "#/components/responses/DataResponse" }
   /api/v1/admin/roles:
     get:
       summary: List fixed roles and account counts
@@ -1923,6 +1957,15 @@ paths:
       security: [{ session: [] }]
       responses:
         "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/notifications/stream:
+    get:
+      summary: Stream realtime learner notifications via Server-Sent Events
+      operationId: notificationsStream
+      security: [{ session: [] }]
+      responses:
+        "200": { description: Server-Sent Events stream }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/v1/notifications/read-all:

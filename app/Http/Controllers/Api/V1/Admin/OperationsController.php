@@ -12,6 +12,7 @@ use App\Models\QuotaPolicy;
 use App\Models\SupervisionAlert;
 use App\Models\User;
 use App\Services\AdminStore;
+use App\Services\MongoBackupService;
 use App\Services\RoleStores;
 use App\Support\ApiResponse;
 use App\Support\RecentGoogleAdmin;
@@ -289,6 +290,32 @@ class OperationsController extends Controller
 
         return $operations->concat($legacy)
             ->map(fn (array $item) => [...$item, 'occurred_at' => $item['occurred_at']?->toISOString()]);
+    }
+
+    public function backups(Request $request, MongoBackupService $service): JsonResponse
+    {
+        $this->authorizeOperations($request);
+
+        return ApiResponse::success($service->listBackups());
+    }
+
+    public function createBackup(Request $request, MongoBackupService $service): JsonResponse
+    {
+        $this->authorizeOperations($request);
+        $backup = $service->createBackup();
+        $this->audit($request, 'database.backup.created', $backup['id'], $backup, null, 'backup');
+
+        return ApiResponse::success($backup, status: 201);
+    }
+
+    public function restoreBackup(Request $request, string $backupId, MongoBackupService $service): JsonResponse
+    {
+        $this->authorizeOperations($request);
+        RecentGoogleAdmin::requireFresh($request);
+        $result = $service->restoreBackup($backupId);
+        $this->audit($request, 'database.backup.restored', $backupId, $result, null, 'backup');
+
+        return ApiResponse::success($result);
     }
 
     private function authorizeOperations(Request $request): void
