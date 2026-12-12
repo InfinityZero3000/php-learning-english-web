@@ -1,7 +1,7 @@
 # Website học tiếng Anh
 
 Hệ thống học tiếng Anh gồm Laravel API, learner Next.js và admin Next.js của
-Nhóm 8. Đề tài NoSQL dùng 4 CSDL: MongoDB (chính), Redis, Elasticsearch, Neo4j.
+Nhóm 8. Xem [sơ đồ dữ liệu và hướng dẫn cho nhánh phân vai](docs/role-stores.md).
 Tài liệu đồ án (SRS, báo cáo, PLAN, SCHEMA) lưu cục bộ trong `docs/nosql/`, **không đưa lên Git**;
 các script/truy vấn chạy được nằm ở [`scripts/nosql/`](scripts/nosql/).
 
@@ -9,7 +9,7 @@ các script/truy vấn chạy được nằm ở [`scripts/nosql/`](scripts/nosq
 
 - Laravel 13, PHP 8.5
 - Nginx 1.28, Redis 8 (session/cache/queue/bảng xếp hạng)
-- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (đồ thị lộ trình), Elasticsearch 8 (tìm kiếm từ vựng) — truy vấn mẫu tại [`scripts/nosql/queries/`](scripts/nosql/queries/)
+- **MongoDB 8** (CSDL chính, replica set), Neo4j 5 (giáo viên và lộ trình), Elasticsearch 8 (quản trị và tìm kiếm từ vựng) — truy vấn mẫu tại [`scripts/nosql/queries/`](scripts/nosql/queries/)
 - Bootstrap 5.3 qua CDN
 - PHPUnit và Laravel Pint
 
@@ -28,12 +28,7 @@ git clone https://github.com/InfinityZero3000/php-learning-english-web.git
 cd php-learning-english-web
 ```
 
-Nếu đã clone trước đó:
-
-```bash
-git switch main
-git pull --ff-only origin main
-```
+Trong bản cục bộ đã có nhánh, chạy `git switch feat/role-based-nosql`. Nếu dùng máy khác, cần nhận nhánh này từ người giữ mã nguồn.
 
 ### 2. Khởi tạo môi trường
 
@@ -73,7 +68,7 @@ Lệnh `key:generate` tự ghi `APP_KEY` vào `.env`. Mỗi thành viên dùng k
 ```bash
 docker compose up -d
 docker compose exec app php artisan migrate --seed
-docker compose exec app php artisan test
+docker compose exec app php artisan nosql:sync-roles --import-legacy
 ```
 
 Kiểm tra trạng thái container:
@@ -96,6 +91,8 @@ Dữ liệu mẫu cho demo (chạy theo thứ tự, lặp lại an toàn):
 ```bash
 docker compose exec app php artisan db:seed --class=TestUserSeeder   # learner/teacher/admin/superadmin@example.com, mật khẩu password123
 docker compose exec app php artisan db:seed --class=MongoSeeder      # 5.000 sự kiện học, bảng xếp hạng Redis, catalog
+docker compose exec app php artisan db:seed --class=RoleDemoSeeder  # phân công, bài tập và ghi chú mẫu
+docker compose exec app php artisan nosql:sync-roles                 # đồ thị giáo viên và báo cáo admin
 docker compose exec app php artisan nosql:sync-graph                 # Mongo -> Neo4j
 docker compose exec app php artisan nosql:index-search --fresh       # Mongo -> Elasticsearch
 docker compose exec app php artisan nosql:status                     # 4 dòng OK/DOWN, thoát mã 1 nếu có CSDL không phản hồi

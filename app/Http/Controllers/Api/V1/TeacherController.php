@@ -12,7 +12,10 @@ use App\Models\SupervisionAlert;
 use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Models\Vocabulary;
+use App\Services\DashboardCache;
 use App\Services\LearnerProgressSummary;
+use App\Services\RoleStores;
+use App\Services\TeacherGraph;
 use App\Support\ApiResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +26,8 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class TeacherController extends Controller
 {
+    public function __construct(private TeacherGraph $graph) {}
+
     public function learners(Request $request): JsonResponse
     {
         $this->teacher($request);
@@ -31,9 +36,18 @@ class TeacherController extends Controller
             ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all())
             ->with('role:id,slug')->orderBy('name')
             ->paginate($perPage, ['id', 'name', 'email', 'role_id']);
+        $roster = [];
+        if (RoleStores::enabled()) {
+            try {
+                $roster = $this->graph->roster($request->user()->id, $page->pluck('id')->map(fn ($id) => (int) $id)->all());
+            } catch (\Throwable) {
+                logger()->warning('Teacher roster projection unavailable.');
+            }
+        }
 
         return ApiResponse::success(
-            collect($page->items())->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray()]),
+            collect($page->items())->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray(),
+                'supervision' => $roster[$learner->id] ?? null]),
             meta: ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
         );
     }
@@ -51,25 +65,27 @@ class TeacherController extends Controller
     {
         $this->assigned($request, $learner);
 
-        $data = $summary->build($learner);
-        $data['type'] = 'teacher_progress';
-        $data['learner_id'] = $learner->id;
-        foreach ($data['courses'] as &$course) {
-            $course['next_lesson'] = $this->nextLesson($course['units']);
-        }
-        unset($course);
-        $data['overdue_assignments'] = Assignment::query()->where('learner_id', $learner->id)
-            ->whereIn('status', ['pending', 'in_progress'])
-            ->whereNotNull('due_at')->where('due_at', '<', now('UTC'))
-            ->with(['lesson:id,title', 'vocabulary:id,word'])
-            ->get()
-            ->map(fn (Assignment $assignment): array => [
-                'id' => $assignment->id,
-                'due_at' => $assignment->due_at?->toISOString(),
-                'target' => $assignment->lesson?->title ?? $assignment->vocabulary?->word,
-            ])->all();
+        return DashboardCache::response('progress:'.$learner->id, (string) $request->user()->id, 30, function () use ($summary, $learner): JsonResponse {
+            $data = $summary->build($learner);
+            $data['type'] = 'teacher_progress';
+            $data['learner_id'] = $learner->id;
+            foreach ($data['courses'] as &$course) {
+                $course['next_lesson'] = $this->nextLesson($course['units']);
+            }
+            unset($course);
+            $data['overdue_assignments'] = Assignment::query()->where('learner_id', $learner->id)
+                ->whereIn('status', ['pending', 'in_progress'])
+                ->whereNotNull('due_at')->where('due_at', '<', now('UTC'))
+                ->with(['lesson:id,title', 'vocabulary:id,word'])
+                ->get()
+                ->map(fn (Assignment $assignment): array => [
+                    'id' => $assignment->id,
+                    'due_at' => $assignment->due_at?->toISOString(),
+                    'target' => $assignment->lesson?->title ?? $assignment->vocabulary?->word,
+                ])->all();
 
-        return ApiResponse::success($data);
+            return ApiResponse::success($data);
+        });
     }
 
     /**
@@ -156,9 +172,14 @@ class TeacherController extends Controller
     {
         $this->assigned($request, $alert->learner);
 
+        $notes = RoleStores::enabled()
+            ? RoleStores::required('Neo4j', fn () => $this->graph->notes($alert->learner_id, $alert->id))
+            : $alert->interventionNotes()->get()->toArray();
+
         return ApiResponse::success([
             'type' => 'supervision_alert',
-            ...$alert->load(['learner:id,name,email', 'assignments', 'interventionNotes'])->toArray(),
+            ...$alert->load(['learner:id,name,email', 'assignments'])->toArray(),
+            'intervention_notes' => $notes,
         ]);
     }
 
@@ -329,6 +350,13 @@ class TeacherController extends Controller
                 ->exists(), 422);
         }
 
+        if (RoleStores::enabled()) {
+            // ponytail: graph-backed notes skip the audit-based idempotent replay below.
+            $note = RoleStores::required('Neo4j', fn () => $this->graph->addNote([...$data, 'teacher_id' => $request->user()->id]));
+
+            return ApiResponse::success(['type' => 'intervention_note', ...$note], status: 201);
+        }
+
         $fingerprint = $this->fingerprint(['note', $data]);
         if ($audit = $this->replay($request, 'intervention_note.created', $fingerprint)) {
             return ApiResponse::success([
@@ -352,6 +380,17 @@ class TeacherController extends Controller
         }
 
         return ApiResponse::success(['type' => 'intervention_note', ...$note->toArray()], status: 201);
+    }
+
+    public function notes(Request $request, User $learner): JsonResponse
+    {
+        $this->assigned($request, $learner);
+        $teacher = $request->user()->id;
+        $notes = RoleStores::enabled()
+            ? RoleStores::required('Neo4j', fn () => $this->graph->notes($learner->id, null, $teacher))
+            : InterventionNote::where('learner_id', $learner->id)->where('teacher_id', $teacher)->latest('id')->get();
+
+        return ApiResponse::success($notes);
     }
 
     private function teacher(Request $request): void

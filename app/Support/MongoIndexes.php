@@ -70,6 +70,8 @@ class MongoIndexes
         'vocabulary_reviews' => [['user_vocabulary_id' => 1, 'reviewed_at' => -1]],
         'user_vocabularies' => [['user_id' => 1, 'due_at' => 1]],
         'supervision_alerts' => [['learner_id' => 1, 'state' => 1]],
+        'teacher_assignments' => [['learner_id' => 1]],
+        'assignments' => [['teacher_id' => 1, 'learner_id' => 1], ['learner_id' => 1, 'status' => 1]],
         'sessions' => [['user_id' => 1], ['last_activity' => 1]],
     ];
 
