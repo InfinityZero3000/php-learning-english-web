@@ -70,6 +70,8 @@ return [
         'password' => env('NEO4J_PASSWORD', 'secretpass'),
     ],
     'nosql' => [
+        'role_stores' => (bool) env('NOSQL_ROLE_STORES', true),
+        'space' => env('MONGODB_DATABASE', 'english_learning'),
         // Bật lịch đồng bộ Elasticsearch + Neo4j (compose bật; production không có hai store này nên mặc định tắt).
         'sync_schedule' => (bool) env('NOSQL_SYNC_SCHEDULE', false),
     ],

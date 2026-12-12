@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\V1\TraceCagController;
 use App\Http\Controllers\Api\V1\VocabularyController;
 use App\Http\Controllers\Api\V1\VocabularyQuizController;
 use App\Http\Controllers\Api\V1\VocabularySearchController;
+use App\Http\Middleware\CachePublicCatalog;
 use App\Models\Vocabulary;
 use App\Services\VocabularyEnrichmentService;
 use App\Support\ApiResponse;
@@ -75,12 +76,12 @@ Route::prefix('api/v1')->group(function (): void {
     Route::get('/vocabulary/search', [VocabularySearchController::class, 'search']);
     Route::get('/vocabulary/suggest', [VocabularySearchController::class, 'suggest']);
     Route::get('/vocabulary/{vocabulary}', [VocabularyController::class, 'show']);
-    Route::get('/catalog/topics', [CatalogController::class, 'topics']);
-    Route::get('/catalog/categories', [CatalogController::class, 'categories']);
-    Route::get('/catalog/courses', [CatalogController::class, 'courses']);
+    Route::get('/catalog/topics', [CatalogController::class, 'topics'])->middleware(CachePublicCatalog::class);
+    Route::get('/catalog/categories', [CatalogController::class, 'categories'])->middleware(CachePublicCatalog::class);
+    Route::get('/catalog/courses', [CatalogController::class, 'courses'])->middleware(CachePublicCatalog::class);
     Route::get('/catalog/courses/{course}', [CatalogController::class, 'course']);
     Route::get('/catalog/courses/{course}/lessons', [CatalogController::class, 'courseLessons']);
-    Route::get('/catalog/lessons', [CatalogController::class, 'lessons']);
+    Route::get('/catalog/lessons', [CatalogController::class, 'lessons'])->middleware(CachePublicCatalog::class);
     Route::get('/catalog/lessons/{lesson}', [CatalogController::class, 'lesson']);
 
     Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:5,1');
@@ -180,6 +181,7 @@ Route::prefix('api/v1')->group(function (): void {
         });
         Route::get('/teacher/learners', [TeacherController::class, 'learners']);
         Route::get('/teacher/learners/{learner}', [TeacherController::class, 'learner']);
+        Route::get('/teacher/learners/{learner}/notes', [TeacherController::class, 'notes']);
         Route::get('/teacher/learners/{learner}/progress', [TeacherController::class, 'progress']);
         Route::get('/teacher/learners/{learner}/evidence', [TeacherController::class, 'evidence']);
         Route::get('/teacher/alerts', [TeacherController::class, 'alerts']);

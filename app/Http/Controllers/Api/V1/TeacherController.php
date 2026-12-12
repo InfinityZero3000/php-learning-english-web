@@ -11,6 +11,9 @@ use App\Models\Progress;
 use App\Models\SupervisionAlert;
 use App\Models\TeacherAssignment;
 use App\Models\User;
+use App\Services\DashboardCache;
+use App\Services\RoleStores;
+use App\Services\TeacherGraph;
 use App\Support\ApiResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -21,13 +24,26 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class TeacherController extends Controller
 {
+    public function __construct(private TeacherGraph $graph) {}
+
     public function learners(Request $request): JsonResponse
     {
         $this->teacher($request);
-        $learners = User::query()->whereIn('id', TeacherAssignment::query()
-            ->where('teacher_id', $request->user()->id)->pluck('learner_id')->all())
+        $teacher = $request->user()->id;
+        $allowed = TeacherAssignment::where('teacher_id', $teacher)->pluck('learner_id')->map(fn ($id) => (int) $id)->all();
+        $roster = [];
+        if (RoleStores::enabled()) {
+            try {
+                $roster = $this->graph->roster($teacher, $allowed);
+            } catch (\Throwable) {
+                logger()->warning('Teacher roster projection unavailable.');
+            }
+        }
+        // New assignments are visible even before the next graph refresh.
+        $learners = User::query()->whereIn('id', $allowed)
             ->with('role:id,slug')->get(['id', 'name', 'email', 'role_id'])
-            ->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray()]);
+            ->map(fn (User $learner) => ['type' => 'user', ...$learner->toArray(),
+                'supervision' => $roster[$learner->id] ?? null]);
 
         return ApiResponse::success($learners);
     }
@@ -45,12 +61,12 @@ class TeacherController extends Controller
     {
         $this->assigned($request, $learner);
 
-        return ApiResponse::success([
+        return DashboardCache::response('progress:'.$learner->id, (string) $request->user()->id, 30, fn () => ApiResponse::success([
             'type' => 'progress',
             'learner_id' => $learner->id,
-            'completed_lessons' => Progress::query()->where('user_id', $learner->id)->count(),
+            'completed_lessons' => Progress::query()->where('user_id', $learner->id)->where('status', 'completed')->count(),
             'recent_events' => LearningEvent::query()->where('user_id', $learner->id)->where('occurred_at', '>=', now()->subDays(7))->count(),
-        ]);
+        ]));
     }
 
     public function evidence(Request $request, User $learner): JsonResponse
@@ -114,9 +130,14 @@ class TeacherController extends Controller
     {
         $this->assigned($request, $alert->learner);
 
+        $notes = RoleStores::enabled()
+            ? RoleStores::required('Neo4j', fn () => $this->graph->notes($alert->learner_id, $alert->id))
+            : $alert->interventionNotes()->get()->toArray();
+
         return ApiResponse::success([
             'type' => 'supervision_alert',
-            ...$alert->load(['learner:id,name,email', 'assignments', 'interventionNotes'])->toArray(),
+            ...$alert->load(['learner:id,name,email', 'assignments'])->toArray(),
+            'intervention_notes' => $notes,
         ]);
     }
 
@@ -255,9 +276,23 @@ class TeacherController extends Controller
                 ->exists(), 422);
         }
 
-        $note = InterventionNote::create([...$data, 'teacher_id' => $request->user()->id]);
+        $data['teacher_id'] = $request->user()->id;
+        $note = RoleStores::enabled()
+            ? RoleStores::required('Neo4j', fn () => $this->graph->addNote($data))
+            : InterventionNote::create($data)->toArray();
 
-        return ApiResponse::success(['type' => 'intervention_note', ...$note->toArray()], status: 201);
+        return ApiResponse::success(['type' => 'intervention_note', ...$note], status: 201);
+    }
+
+    public function notes(Request $request, User $learner): JsonResponse
+    {
+        $this->assigned($request, $learner);
+        $teacher = $request->user()->id;
+        $notes = RoleStores::enabled()
+            ? RoleStores::required('Neo4j', fn () => $this->graph->notes($learner->id, null, $teacher))
+            : InterventionNote::where('learner_id', $learner->id)->where('teacher_id', $teacher)->latest('id')->get();
+
+        return ApiResponse::success($notes);
     }
 
     private function teacher(Request $request): void

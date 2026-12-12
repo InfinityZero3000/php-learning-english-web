@@ -154,7 +154,7 @@ services:
       mongo:
         condition: service_healthy
 
-  # Elasticsearch: full-text search, fuzzy, autocomplete
+  # Elasticsearch: quản trị, nhật ký và tìm kiếm từ vựng
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
     environment:
@@ -176,7 +176,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # Neo4j: đồ thị bài học / từ vựng
+  # Neo4j: giáo viên, học viên, ghi chú và đồ thị bài học
   neo4j:
     image: neo4j:5-community
     environment:

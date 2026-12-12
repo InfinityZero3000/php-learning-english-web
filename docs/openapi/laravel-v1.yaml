@@ -593,6 +593,19 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/teacher/learners/{learner}/notes:
+    get:
+      summary: Read the signed-in teacher’s notes for an assigned learner
+      operationId: getTeacherLearnerNotes
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/LearnerId" }
+      responses:
+        "200": { $ref: "#/components/responses/DataResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { description: Neo4j unavailable }
   /api/v1/teacher/learners/{learner}/progress:
     get:
       summary: Read progress for an assigned learner
