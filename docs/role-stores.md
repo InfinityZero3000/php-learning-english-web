@@ -122,6 +122,6 @@ docker compose exec app php artisan nosql:status
 docker compose exec -e MONGODB_URI=mongodb://mongo:27017/?replicaSet=rs0 -e REDIS_DB=13 -e REDIS_CACHE_DB=14 -e ROLE_STORES_LIVE=1 app php vendor/bin/phpunit --filter RoleStoresTest
 ```
 
-Khi chuyển từ bản cũ, tạm dừng ghi trong lúc nhập. --import-legacy sao chép dữ liệu cũ theo ID và giữ bản nguồn. Scheduler Compose chạy nosql:sync-roles mỗi 5 phút, dựng lại SUPERVISES, ASSIGNED và cập nhật chỉ mục nhật ký. Lệnh cũng xử lý role_erasures sau xóa hoặc ẩn danh tài khoản. Chạy thủ công nếu cần cập nhật ngay. Trên dữ liệu mẫu, chạy RoleDemoSeeder sau TestUserSeeder và MongoSeeder để tạo ví dụ. Môi trường test thường dùng chế độ tương thích MongoDB, RoleStoresTest bật kho thật ở phần tích hợp.
+Khi chuyển từ bản cũ, tạm dừng ghi trong lúc nhập. --import-legacy sao chép dữ liệu cũ theo ID và giữ bản nguồn. Scheduler Compose chạy nosql:sync-roles mỗi 15 phút, dựng lại SUPERVISES, ASSIGNED và cập nhật chỉ mục nhật ký. Lệnh cũng xử lý role_erasures sau xóa hoặc ẩn danh tài khoản. Chạy thủ công nếu cần cập nhật ngay. Trên dữ liệu mẫu, chạy RoleDemoSeeder sau TestUserSeeder và MongoSeeder để tạo ví dụ. Môi trường test thường dùng chế độ tương thích MongoDB, RoleStoresTest bật kho thật ở phần tích hợp.
 
 Sao lưu đồng bộ MongoDB, Neo4j và hai index preferences, reads của Elasticsearch trước khi chuyển máy. Script backup.sh hiện chưa tạo snapshot Elasticsearch. Không xóa volume khi đang giữ dữ liệu đồ án. Tắt NOSQL_ROLE_STORES sau chuyển đổi sẽ chỉ thấy dữ liệu cũ trong MongoDB.

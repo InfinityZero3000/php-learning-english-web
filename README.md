@@ -84,7 +84,10 @@ docker compose ps
 |---|---|---|
 | mongo-express | <http://localhost:8082> | Xem/sửa document MongoDB |
 | Redis Commander | <http://localhost:8083> | Xem key, ZSET, HyperLogLog |
+| Kibana | <http://localhost:5601> | Xem index/document Elasticsearch và chạy truy vấn trong Dev Tools; local không cần đăng nhập |
 | Neo4j Browser | <http://localhost:7474> | Truy vấn Cypher (user `neo4j`) |
+
+Trong Kibana, mở **Discover** và tạo data view `vocabularies` (chọn không dùng trường thời gian) để xem từ vựng. Tạo thêm data view `english_learning_admin_*` để xem dữ liệu quản trị. **Dev Tools → Console** cho phép chạy truy vấn như `GET vocabularies/_search`. Khi chỉ cần khởi động UI Elasticsearch, chạy `docker compose up -d kibana`.
 
 Dữ liệu mẫu cho demo (chạy theo thứ tự, lặp lại an toàn):
 
@@ -106,6 +109,7 @@ Các cổng CSDL/GUI chỉ mở trên `127.0.0.1` (không ra mạng LAN) vì Mon
 | MongoDB | 27017 | `FORWARD_MONGO_PORT` |
 | Redis | 6379 | `FORWARD_REDIS_PORT` |
 | Elasticsearch | 9200 | `FORWARD_ES_PORT` |
+| Kibana | 5601 | `KIBANA_PORT`; giao diện Elasticsearch |
 | Neo4j HTTP / Bolt | 7474 / 7687 | `FORWARD_NEO4J_*`; user `neo4j`, mật khẩu `secretpass` (`NEO4J_PASSWORD`) |
 | mongo-express / Redis Commander | 8082 / 8083 | `MONGO_EXPRESS_PORT` / `REDIS_COMMANDER_PORT` |
 
@@ -134,7 +138,7 @@ Bước cuối (`PolyglotLiveE2ETest`) xoá và dựng lại key Redis tuần, �
 Lưu ý khi demo:
 
 - **MongoDB bắt buộc là replica set** (app dùng transaction/`lockForUpdate`); `mongod` standalone sẽ làm hàng trăm test lỗi `Transaction numbers are only allowed on a replica set member`. Test trong container dùng `mongo:27017`; test trên host dùng `MONGODB_URI=mongodb://127.0.0.1:<cổng>/?directConnection=true`.
-- Service `scheduler` chạy `schedule:work` và đồng bộ Elasticsearch + Neo4j từ MongoDB **mỗi 5 phút** (`NOSQL_SYNC_SCHEDULE=true`). Từ vựng/bài học vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 5 phút; cần ngay thì chạy `nosql:index-search` và `nosql:sync-graph`. Từ vựng đã xoá chỉ biến mất khỏi index khi chạy `nosql:index-search --fresh`.
+- Service `scheduler` chạy `schedule:work` và đồng bộ Elasticsearch + Neo4j từ MongoDB **mỗi giờ** (`NOSQL_SYNC_SCHEDULE=true`; mỗi lần dựng lại toàn bộ nên không chạy dày). Từ vựng/bài học vừa thêm xuất hiện ở tìm kiếm/đồ thị sau tối đa 1 giờ; cần ngay thì chạy `nosql:index-search` và `nosql:sync-graph`. Từ vựng đã xoá chỉ biến mất khỏi index khi chạy `nosql:index-search --fresh`.
 - Service `queue` chạy job Redis (vd. admin bấm import); thiếu nó, job nằm im trong hàng đợi.
 - Production (Fly.io) chỉ có MongoDB Atlas + Redis; Elasticsearch và Neo4j chỉ có ở môi trường dev/demo, khi đó tìm kiếm tự rơi về Mongo và đường đi bài học trả `unavailable`.
 - Backup/restore/import/export: [`scripts/nosql/BACKUP_RESTORE.md`](scripts/nosql/BACKUP_RESTORE.md).
@@ -242,6 +246,7 @@ biết chi tiết từng folder.
 - `docs/nosql/` (chỉ có trên máy, bị `.gitignore`): tài liệu đồ án — PLAN, SCHEMA, SRS, báo cáo.
 - `docs/USER_GUIDE.md`: hướng dẫn learner, teacher, admin và super admin.
 - `docs/architecture.md`: ranh giới hệ thống và luồng dữ liệu.
+- [`docs/erd/`](docs/erd/): ERD logic MongoDB và sơ đồ dữ liệu Redis, Neo4j, Elasticsearch.
 - `docs/DEVELOPMENT_WORKFLOW.md`: branch, push, Pull Request, PHPUnit và CI/CD Fly.io.
 - `postman/`: Postman collection + environment dùng chung cho kiểm thử API thủ công.
 
